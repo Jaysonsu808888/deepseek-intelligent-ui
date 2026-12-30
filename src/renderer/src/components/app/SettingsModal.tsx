@@ -1,6 +1,24 @@
 import React, { useEffect, useState } from 'react'
-import { CheckCircle2, KeyRound, Loader2, RefreshCw, ShieldCheck, Trash2, X } from 'lucide-react'
-import type { ApiKeyStatus, AppRuntimeInfo, AppSettings, UpdateChannel, UserBalanceResponse } from '@shared/types'
+import {
+  CheckCircle2,
+  KeyRound,
+  Loader2,
+  Monitor,
+  Moon,
+  RefreshCw,
+  ShieldCheck,
+  Sun,
+  Trash2,
+  X
+} from 'lucide-react'
+import type {
+  ApiKeyStatus,
+  AppRuntimeInfo,
+  AppSettings,
+  ThemeMode,
+  UpdateChannel,
+  UserBalanceResponse
+} from '@shared/types'
 
 interface SettingsModalProps {
   open: boolean
@@ -33,6 +51,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl)
   const [relayUrl, setRelayUrl] = useState(settings.feedbackRelayUrl)
   const [updateChannel, setUpdateChannel] = useState<UpdateChannel>(settings.updateChannel)
+  const [theme, setTheme] = useState<ThemeMode>(settings.theme || 'light')
   const [telemetryEnabled, setTelemetryEnabled] = useState(settings.telemetryEnabled)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null)
@@ -43,6 +62,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setBaseUrl(settings.baseUrl)
       setRelayUrl(settings.feedbackRelayUrl)
       setUpdateChannel(settings.updateChannel)
+      setTheme(settings.theme || 'light')
       setTelemetryEnabled(settings.telemetryEnabled)
       setApiKeyInput('')
       setTestResult(null)
@@ -72,9 +92,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       const res = await window.deepseekUI.testConnection(apiKeyInput.trim() || undefined, baseUrl)
       if (res.ok) {
-        const bal = res.primaryCny
-          ? `CNY 余额 ¥${res.primaryCny.total_balance}`
-          : '连通正常'
+        const bal = res.primaryCny ? `CNY 余额 ¥${res.primaryCny.total_balance}` : '连通正常'
         setTestResult({ ok: true, msg: `连接成功！${bal}` })
       } else {
         setTestResult({ ok: false, msg: res.error || '连接失败' })
@@ -82,6 +100,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     } finally {
       setTesting(false)
     }
+  }
+
+  const handleSelectTheme = async (nextTheme: ThemeMode) => {
+    setTheme(nextTheme)
+    await onSaveSettings({ theme: nextTheme })
   }
 
   const handleSaveAll = async () => {
@@ -96,6 +119,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         baseUrl: baseUrl.trim() || 'https://api.deepseek.com',
         feedbackRelayUrl: relayUrl.trim(),
         updateChannel,
+        theme,
         telemetryEnabled
       })
       onToast('设置已保存')
@@ -107,14 +131,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4 backdrop-blur-[1px]">
-      <div className="flex max-h-[88vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-xl">
-        <div className="flex items-center justify-between border-b border-[#E5E7EB] px-5 py-3.5">
-          <h2 className="text-[15px] font-semibold text-[#111827]">设置</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
+      <div className="flex max-h-[88vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
+          <h2 className="text-[15px] font-semibold">设置</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]"
+            className="rounded-lg p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             aria-label="关闭设置"
           >
             <X className="h-4 w-4" />
@@ -122,25 +146,61 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="space-y-5 overflow-y-auto px-5 py-4 text-[13px]">
+          {/* Appearance / Theme */}
+          <section className="space-y-2.5">
+            <div className="font-semibold text-[var(--ink-primary)]">外观主题</div>
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--bg-subtle)] p-1 border border-[var(--border-hairline)]">
+              {(
+                [
+                  ['light', '浅色', Sun],
+                  ['dark', '深色', Moon],
+                  ['system', '跟随系统', Monitor]
+                ] as const
+              ).map(([id, label, Icon]) => {
+                const active = theme === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => void handleSelectTheme(id)}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-[12.5px] font-medium transition-colors ${
+                      active
+                        ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] shadow-xs'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="text-[11.5px] text-[var(--ink-secondary)]">
+              切换即时生效；深色模式采用 ChatGPT 灰黑配色（#212121 / #171717）。
+            </p>
+          </section>
+
+          <hr className="border-[var(--border-hairline)]" />
+
           {/* DeepSeek API Key */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5 font-semibold text-[#111827]">
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
                 <KeyRound className="h-4 w-4" />
                 DeepSeek API Key
               </div>
-              <span className="inline-flex items-center gap-1 text-[11.5px] text-[#6B7280]">
+              <span className="inline-flex items-center gap-1 text-[11.5px] text-[var(--ink-secondary)]">
                 <ShieldCheck className="h-3.5 w-3.5" />
                 {keyStatus.encryptionAvailable ? 'Windows DPAPI 加密存储' : '仅存本机'}
               </span>
             </div>
 
             {keyStatus.configured && (
-              <div className="flex items-center justify-between rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] px-3 py-2 text-[12.5px]">
+              <div className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-2 text-[12.5px]">
                 <div className="flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-[#111827]" />
+                  <CheckCircle2 className="h-4 w-4 text-[var(--ink-primary)]" />
                   <span className="font-mono">{keyStatus.masked}</span>
-                  <span className="rounded bg-[#ECECEC] px-1.5 py-0.5 text-[10.5px] text-[#4B5563]">
+                  <span className="rounded bg-[var(--bg-hover)] px-1.5 py-0.5 text-[10.5px] text-[var(--ink-secondary)]">
                     {keyStatus.source === 'env' ? '环境变量' : '本机加密'}
                   </span>
                 </div>
@@ -148,7 +208,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     onClick={handleClearKey}
-                    className="inline-flex items-center gap-1 text-[11.5px] text-[#6B7280] hover:text-[#DC2626]"
+                    className="inline-flex items-center gap-1 text-[11.5px] text-[var(--ink-secondary)] hover:text-[#EF4444]"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                     清除
@@ -162,14 +222,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="password"
                 value={apiKeyInput}
                 onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder={keyStatus.configured ? '输入新 Key 以覆盖保存（sk-...）' : '在此粘贴你的 DeepSeek API Key（sk-...）'}
-                className="flex-1 rounded-xl border border-[#D1D5DB] px-3 py-2 text-[13px] outline-none focus:border-[#111827]"
+                placeholder={
+                  keyStatus.configured ? '输入新 Key 以覆盖保存（sk-...）' : '在此粘贴你的 DeepSeek API Key（sk-...）'
+                }
+                className="flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-main)] px-3 py-2 text-[13px] text-[var(--ink-primary)] placeholder-[var(--ink-secondary)] outline-none focus:border-[var(--ink-primary)]"
               />
               {apiKeyInput.trim() && (
                 <button
                   type="button"
                   onClick={handleSaveKey}
-                  className="shrink-0 rounded-xl bg-[#111827] px-3.5 py-2 text-[12.5px] font-medium text-white hover:bg-[#1F2937]"
+                  className="shrink-0 rounded-xl bg-[var(--accent-bg)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--accent-fg)] hover:opacity-90"
                 >
                   保存 Key
                 </button>
@@ -181,13 +243,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="button"
                 onClick={handleTest}
                 disabled={testing}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12px] font-medium text-[#111827] hover:bg-[#F9FAFB] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
               >
                 {testing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
                 测试连接并查余额
               </button>
               {balance?.ok && balance.primaryCny && (
-                <span className="text-[12px] text-[#4B5563] tabular-nums">
+                <span className="text-[12px] text-[var(--ink-secondary)] tabular-nums">
                   当前余额：{balance.primaryCny.currency} ¥{balance.primaryCny.total_balance}
                 </span>
               )}
@@ -196,51 +258,55 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {testResult && (
               <div
                 className={`rounded-lg px-3 py-2 text-[12px] ${
-                  testResult.ok ? 'bg-[#F3F4F6] text-[#111827]' : 'bg-[#FEF2F2] text-[#991B1B]'
+                  testResult.ok
+                    ? 'bg-[var(--bg-subtle)] text-[var(--ink-primary)] border border-[var(--border-hairline)]'
+                    : 'bg-[#FEF2F2] text-[#991B1B] dark:bg-[#2F1A1A] dark:text-[#FCA5A5]'
                 }`}
               >
                 {testResult.msg}
               </div>
             )}
 
-            <p className="text-[11.5px] text-[#6B7280]">
+            <p className="text-[11.5px] text-[var(--ink-secondary)]">
               API Key 仅保存在你的电脑本地，绝不上传至任何第三方服务器，也不会写入日志或崩溃报告。
             </p>
           </section>
 
-          <hr className="border-[#E5E7EB]" />
+          <hr className="border-[var(--border-hairline)]" />
 
           {/* Base URL */}
           <section className="space-y-1.5">
-            <label className="font-semibold text-[#111827]">API Base URL</label>
+            <label className="font-semibold text-[var(--ink-primary)]">API Base URL</label>
             <input
               type="text"
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              className="w-full rounded-xl border border-[#D1D5DB] px-3 py-2 font-mono text-[12.5px] outline-none focus:border-[#111827]"
+              className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-main)] px-3 py-2 font-mono text-[12.5px] text-[var(--ink-primary)] outline-none focus:border-[var(--ink-primary)]"
             />
-            <p className="text-[11.5px] text-[#6B7280]">默认官方地址：https://api.deepseek.com（OpenAI 兼容）</p>
+            <p className="text-[11.5px] text-[var(--ink-secondary)]">默认官方地址：https://api.deepseek.com（OpenAI 兼容）</p>
           </section>
 
-          <hr className="border-[#E5E7EB]" />
+          <hr className="border-[var(--border-hairline)]" />
 
           {/* Auto Update Channel */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="font-semibold text-[#111827]">软件更新</div>
-              <span className="text-[11.5px] text-[#6B7280] tabular-nums">
-                当前版本 v{runtimeInfo?.appVersion || '1.0.0'}
+              <div className="font-semibold text-[var(--ink-primary)]">软件更新</div>
+              <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
+                当前版本 v{runtimeInfo?.appVersion || '1.1.0'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">
-              <div className="inline-flex rounded-lg bg-[#F4F4F5] p-1">
+              <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1">
                 {(['stable', 'beta'] as UpdateChannel[]).map((ch) => (
                   <button
                     key={ch}
                     type="button"
                     onClick={() => setUpdateChannel(ch)}
                     className={`rounded-md px-3 py-1 text-[12px] font-medium transition-colors ${
-                      updateChannel === ch ? 'bg-[#111827] text-white' : 'text-[#4B5563] hover:text-[#111827]'
+                      updateChannel === ch
+                        ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
                     {ch === 'stable' ? '稳定版 (Stable)' : '测试版 (Beta)'}
@@ -250,21 +316,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 onClick={onCheckUpdates}
-                className="rounded-lg border border-[#E5E7EB] bg-white px-3 py-1.5 text-[12px] font-medium text-[#111827] hover:bg-[#F9FAFB]"
+                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 立即检查更新
               </button>
             </div>
           </section>
 
-          <hr className="border-[#E5E7EB]" />
+          <hr className="border-[var(--border-hairline)]" />
 
           {/* Privacy & Advanced Relay */}
           <section className="space-y-3">
             <label className="flex cursor-pointer items-start justify-between gap-3">
               <div>
-                <div className="font-semibold text-[#111827]">匿名崩溃上报（Sentry）</div>
-                <div className="text-[11.5px] text-[#6B7280]">
+                <div className="font-semibold text-[var(--ink-primary)]">匿名崩溃上报（Sentry）</div>
+                <div className="text-[11.5px] text-[var(--ink-secondary)]">
                   上报前自动脱敏 API Key、本机路径与聊天内容；未配置 DSN 时自动关闭。
                 </div>
               </div>
@@ -272,12 +338,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="checkbox"
                 checked={telemetryEnabled}
                 onChange={(e) => setTelemetryEnabled(e.target.checked)}
-                className="mt-1 h-4 w-4 accent-[#111827]"
+                className="mt-1 h-4 w-4 accent-[#111827] dark:accent-[#ececec]"
               />
             </label>
 
             <div className="space-y-1">
-              <label className="text-[12px] font-medium text-[#4B5563]">
+              <label className="text-[12px] font-medium text-[var(--ink-secondary)]">
                 反馈中转服务地址（可选，高级）
               </label>
               <input
@@ -285,20 +351,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 value={relayUrl}
                 onChange={(e) => setRelayUrl(e.target.value)}
                 placeholder="https://your-feedback-relay.workers.dev"
-                className="w-full rounded-xl border border-[#D1D5DB] px-3 py-1.5 font-mono text-[12px] outline-none focus:border-[#111827]"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-main)] px-3 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] placeholder-[var(--ink-secondary)] outline-none focus:border-[var(--ink-primary)]"
               />
-              <p className="text-[11px] text-[#6B7280]">
+              <p className="text-[11px] text-[var(--ink-secondary)]">
                 留空时，意见反馈会自动降级为「预填 GitHub Issue 跳转 / 导出本地反馈包」。
               </p>
             </div>
           </section>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-[#E5E7EB] bg-[#FAFAFA] px-5 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-[#E5E7EB] bg-white px-4 py-1.5 text-[13px] font-medium text-[#374151] hover:bg-[#F3F4F6]"
+            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-4 py-1.5 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
           >
             取消
           </button>
@@ -306,7 +372,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             type="button"
             onClick={handleSaveAll}
             disabled={saving}
-            className="rounded-xl bg-[#111827] px-4 py-1.5 text-[13px] font-medium text-white hover:bg-[#1F2937] disabled:opacity-50"
+            className="rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50"
           >
             {saving ? '保存中...' : '保存设置'}
           </button>

@@ -3,13 +3,19 @@ import {
   AlertTriangle,
   Brain,
   Camera,
+  Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Code2,
+  Copy,
   Eye,
+  FileText,
+  RefreshCw,
   RotateCcw,
   Sparkles,
-  Wrench
+  Wrench,
+  X
 } from 'lucide-react'
 import type { ChatMessage, MessageViewMode, ViewStateSnapshot } from '@shared/types'
 import { compileMdxDil } from '@shared/ui-engine/streamingCompiler'
@@ -19,17 +25,29 @@ import { RenderedCompiledDoc } from '@renderer/engine/rendererHost'
 interface MessageTurnProps {
   message: ChatMessage
   isLatestInteractive?: boolean
+  isDark?: boolean
   onStateSnapshotChange?: (messageId: string, snapshot: ViewStateSnapshot) => void
+  onRegenerate?: (messageId: string) => void
   onToast?: (msg: string) => void
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
 export const MessageTurn: React.FC<MessageTurnProps> = ({
   message,
+  isDark = false,
   onStateSnapshotChange,
+  onRegenerate,
   onToast
 }) => {
   const [viewMode, setViewMode] = useState<MessageViewMode>('interactive')
   const [thinkingOpen, setThinkingOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [previewImage, setPreviewImage] = useState<{ name: string; dataUrl: string } | null>(null)
   const cardRef = useRef<HTMLDivElement | null>(null)
 
   const isStreaming =
@@ -59,20 +77,95 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
     )
 
   if (message.role === 'user') {
+    const attachments = message.attachments || []
+    const images = attachments.filter((a) => a.kind === 'image' && a.dataUrl)
+    const docs = attachments.filter((a) => a.kind === 'document')
+
     return (
       <div className="flex justify-end">
-        <div className="max-w-[78%]">
-          <div className="rounded-2xl bg-[#F4F4F4] px-4 py-2.5 text-[14.5px] leading-relaxed text-[#111827] whitespace-pre-wrap">
+        <div className="max-w-[78%] space-y-1.5">
+          {images.length > 0 && (
+            <div className="flex flex-wrap justify-end gap-2">
+              {images.map((img) => (
+                <button
+                  key={img.id}
+                  type="button"
+                  onClick={() => setPreviewImage({ name: img.name, dataUrl: img.dataUrl! })}
+                  title={`点击放大：${img.name}`}
+                  className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] transition-opacity hover:opacity-90"
+                >
+                  <img
+                    src={img.dataUrl}
+                    alt={img.name}
+                    className="max-h-40 max-w-[220px] object-cover"
+                  />
+                </button>
+              ))}
+            </div>
+          )}
+
+          {docs.length > 0 && (
+            <div className="flex flex-wrap justify-end gap-1.5">
+              {docs.map((doc) => (
+                <div
+                  key={doc.id}
+                  className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1.5 text-[11.5px] text-[var(--ink-primary)]"
+                >
+                  <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)]" />
+                  <span className="truncate font-medium">{doc.name}</span>
+                  <span className="shrink-0 text-[10.5px] text-[var(--ink-secondary)]">
+                    {doc.pageCount ? `${doc.pageCount} 页 · ` : ''}
+                    {formatBytes(doc.sizeBytes)}
+                    {doc.truncated ? ' · 已截断' : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="rounded-2xl bg-[var(--bg-bubble)] px-4 py-2.5 text-[14.5px] leading-relaxed text-[var(--ink-primary)] whitespace-pre-wrap">
             {message.content}
           </div>
+
           {message.attachedViewStateSummary && (
-            <div className="mt-1 flex justify-end">
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#E5E7EB] bg-white px-2 py-0.5 text-[10.5px] text-[#6B7280]">
+            <div className="flex justify-end">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2 py-0.5 text-[10.5px] text-[var(--ink-secondary)]">
                 已附带界面参数状态
               </span>
             </div>
           )}
         </div>
+
+        {previewImage && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            onClick={() => setPreviewImage(null)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-xs"
+          >
+            <div
+              className="relative max-h-[90vh] max-w-[90vw] overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-main)] p-2 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                className="absolute right-3 top-3 rounded-full bg-black/60 p-1.5 text-white hover:bg-black/80"
+                title="关闭预览"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <img
+                src={previewImage.dataUrl}
+                alt={previewImage.name}
+                className="max-h-[82vh] max-w-[85vw] rounded-xl object-contain"
+              />
+              <div className="px-2 pt-2 text-center text-[12px] text-[var(--ink-secondary)]">
+                {previewImage.name}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     )
   }
@@ -90,8 +183,12 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
         ]
       : [])
   ]
-  const warningCount = allDiagnostics.filter((d) => d.severity === 'warning' || d.severity === 'error').length
+  const warningCount = allDiagnostics.filter(
+    (d) => d.severity === 'warning' || d.severity === 'error'
+  ).length
   const hasInteractiveState = Object.keys(compiled.initialState).length > 0
+  const displayedModel = message.effectiveModel || message.model
+  const modelSwitched = Boolean(message.effectiveModel && message.model && message.effectiveModel !== message.model)
 
   const handleExportPng = async () => {
     const el = cardRef.current
@@ -115,36 +212,55 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
     }
   }
 
+  const handleCopyFull = async () => {
+    const textToCopy = (compiled.fallbackMarkdown || message.content || '').trim()
+    if (!textToCopy) return
+    try {
+      await navigator.clipboard.writeText(textToCopy)
+      setCopied(true)
+      onToast?.('已复制回答全文')
+      setTimeout(() => setCopied(false), 1800)
+    } catch {
+      onToast?.('复制失败，请手动选中复制')
+    }
+  }
+
   return (
     <div className="group w-full">
       {/* Assistant top meta & view switcher */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#6B7280]">
-          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#111827] text-[10px] font-bold text-white">
+        <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--ink-secondary)]">
+          <span className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[10px] font-bold text-[var(--accent-fg)]">
             D
           </span>
-          <span className="font-medium text-[#111827]">DeepSeek</span>
-          {message.model && <span>{message.model}</span>}
+          <span className="font-medium text-[var(--ink-primary)]">DeepSeek</span>
+          {displayedModel && <span>{displayedModel}</span>}
+          {modelSwitched && (
+            <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300">
+              图片自动切换
+            </span>
+          )}
           {message.reasoningEffort && (
-            <span className="rounded border border-[#E5E7EB] px-1.5 py-0.2 uppercase text-[10px]">
+            <span className="rounded border border-[var(--border-hairline)] px-1.5 py-0.2 uppercase text-[10px]">
               {message.reasoningEffort}
             </span>
           )}
           {message.isDemo && (
-            <span className="rounded-full bg-[#F4F4F5] px-2 py-0.5 text-[10.5px] font-medium text-[#4B5563]">
+            <span className="rounded-full bg-[var(--bg-bubble)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--ink-secondary)]">
               离线演示样板
             </span>
           )}
           {message.repaired && (
-            <span className="inline-flex items-center gap-1 rounded-full border border-[#DBEAFE] bg-[#EFF6FF] px-2 py-0.5 text-[10.5px] text-[#1D4ED8]">
+            <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10.5px] text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300">
               <Wrench className="h-3 w-3" />
               已自动修复 1 轮
             </span>
           )}
           {isStreaming && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F4F6] px-2 py-0.5 text-[10.5px] text-[#374151]">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#111827]" />
-              {message.statusNote || (message.status === 'repairing' ? '校验失败，正在自修复...' : '生成中...')}
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-bubble)] px-2 py-0.5 text-[10.5px] text-[var(--ink-primary)]">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent-bg)]" />
+              {message.statusNote ||
+                (message.status === 'repairing' ? '校验失败，正在自修复...' : '生成中...')}
             </span>
           )}
           {!isStreaming && message.elapsedMs ? (
@@ -159,20 +275,20 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
               type="button"
               onClick={reset}
               title="重置滑杆到默认值"
-              className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] text-[#4B5563] hover:bg-[#F9FAFB] hover:text-[#111827]"
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
             >
               <RotateCcw className="h-3 w-3" />
               重置
             </button>
           )}
-          <div className="inline-flex rounded-lg border border-[#E5E7EB] bg-[#F9FAFB] p-0.5 text-[11px]">
+          <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setViewMode('interactive')}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
                 viewMode === 'interactive'
-                  ? 'bg-white font-medium text-[#111827] shadow-2xs'
-                  : 'text-[#6B7280] hover:text-[#111827]'
+                  ? 'bg-[var(--bg-main)] font-medium text-[var(--ink-primary)] shadow-2xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               <Eye className="h-3 w-3" />
@@ -183,8 +299,8 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
               onClick={() => setViewMode('source')}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
                 viewMode === 'source'
-                  ? 'bg-white font-medium text-[#111827] shadow-2xs'
-                  : 'text-[#6B7280] hover:text-[#111827]'
+                  ? 'bg-[var(--bg-main)] font-medium text-[var(--ink-primary)] shadow-2xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               <Code2 className="h-3 w-3" />
@@ -195,8 +311,8 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
               onClick={() => setViewMode('diagnostics')}
               className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
                 viewMode === 'diagnostics'
-                  ? 'bg-white font-medium text-[#111827] shadow-2xs'
-                  : 'text-[#6B7280] hover:text-[#111827]'
+                  ? 'bg-[var(--bg-main)] font-medium text-[var(--ink-primary)] shadow-2xs'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               <Sparkles className="h-3 w-3" />
@@ -207,7 +323,7 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             type="button"
             onClick={handleExportPng}
             title="导出当前回答卡片 PNG 截图"
-            className="inline-flex items-center gap-1 rounded-lg border border-[#E5E7EB] bg-white px-2 py-1 text-[11px] text-[#4B5563] hover:bg-[#F9FAFB] hover:text-[#111827]"
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
           >
             <Camera className="h-3 w-3" />
             导出
@@ -217,11 +333,11 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
 
       {/* Collapsible reasoning_content drawer */}
       {message.reasoningContent && (
-        <div className="mb-3 overflow-hidden rounded-xl border border-[#E5E7EB] bg-[#FAFAFA]">
+        <div className="mb-3 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
           <button
             type="button"
             onClick={() => setThinkingOpen((v) => !v)}
-            className="flex w-full items-center justify-between px-3.5 py-2 text-[12px] font-medium text-[#4B5563] hover:text-[#111827]"
+            className="flex w-full items-center justify-between px-3.5 py-2 text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
           >
             <span className="inline-flex items-center gap-1.5">
               <Brain className="h-3.5 w-3.5" />
@@ -234,7 +350,7 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             )}
           </button>
           {thinkingOpen && (
-            <div className="max-h-64 overflow-y-auto border-t border-[#E5E7EB] bg-white px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#4B5563] whitespace-pre-wrap">
+            <div className="max-h-64 overflow-y-auto border-t border-[var(--border-hairline)] bg-[var(--bg-main)] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[var(--ink-secondary)] whitespace-pre-wrap">
               {message.reasoningContent}
             </div>
           )}
@@ -243,7 +359,7 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
 
       {/* Downgrade alert banner */}
       {message.degraded && (
-        <div className="mb-3 flex items-start gap-2 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2.5 text-[12.5px] text-[#92400E]">
+        <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-[12.5px] text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <div>
             <strong>已降级为纯文字展示：</strong>
@@ -254,13 +370,13 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
 
       {/* Error banner */}
       {message.status === 'error' && message.errorMessage && (
-        <div className="mb-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-[13px] text-[#991B1B]">
+        <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[13px] text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200">
           {message.errorMessage}
         </div>
       )}
 
       {/* Content Area */}
-      <div ref={cardRef} className="rounded-xl bg-white py-0.5">
+      <div ref={cardRef} className="rounded-xl bg-[var(--bg-main)] py-0.5">
         {viewMode === 'interactive' && (
           <>
             {message.content ? (
@@ -269,47 +385,51 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
                 degraded={message.degraded}
                 state={state}
                 computed={computed}
+                isDark={isDark}
                 onSetState={setValue}
               />
             ) : isStreaming ? (
-              <div className="py-3 text-[13.5px] text-[#6B7280]">正在等待模型输出正文...</div>
+              <div className="py-3 text-[13.5px] text-[var(--ink-secondary)]">
+                正在等待模型输出正文...
+              </div>
             ) : null}
           </>
         )}
 
         {viewMode === 'source' && (
-          <pre className="max-h-[520px] overflow-auto rounded-xl border border-[#E5E7EB] bg-[#F9FAFB] p-4 font-mono text-[12px] leading-relaxed text-[#111827] whitespace-pre-wrap">
+          <pre className="max-h-[520px] overflow-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 font-mono text-[12px] leading-relaxed text-[var(--ink-primary)] whitespace-pre-wrap">
             {message.content || '（空）'}
           </pre>
         )}
 
         {viewMode === 'diagnostics' && (
-          <div className="space-y-3 rounded-xl border border-[#E5E7EB] bg-[#FAFAFA] p-4 text-[12.5px]">
+          <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 text-[12.5px]">
             <div className="flex flex-wrap gap-2">
-              <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-0.5 text-[#374151]">
-                已挂载组件：{compiled.usedComponents.length > 0 ? compiled.usedComponents.join(', ') : '纯 Markdown'}
+              <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-0.5 text-[var(--ink-primary)]">
+                已挂载组件：
+                {compiled.usedComponents.length > 0 ? compiled.usedComponents.join(', ') : '纯 Markdown'}
               </span>
-              <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-0.5 text-[#374151]">
+              <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-0.5 text-[var(--ink-primary)]">
                 状态变量：{Object.keys(state).length} 个
               </span>
-              <span className="rounded-full border border-[#E5E7EB] bg-white px-2.5 py-0.5 text-[#374151]">
+              <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-0.5 text-[var(--ink-primary)]">
                 阻断错误：{compiled.hasBlockingErrors ? '是' : '否'}
               </span>
             </div>
 
             {hasInteractiveState && (
-              <div className="rounded-lg border border-[#E5E7EB] bg-white p-3">
-                <div className="mb-1 text-[11.5px] font-semibold text-[#374151]">
+              <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] p-3">
+                <div className="mb-1 text-[11.5px] font-semibold text-[var(--ink-primary)]">
                   当前 view_state 快照（追问时会自动带给模型）
                 </div>
-                <pre className="overflow-x-auto font-mono text-[11.5px] text-[#1F2937]">
+                <pre className="overflow-x-auto font-mono text-[11.5px] text-[var(--ink-secondary)]">
                   {JSON.stringify({ state, computed }, null, 2)}
                 </pre>
               </div>
             )}
 
             {allDiagnostics.length === 0 ? (
-              <div className="text-[#4B5563]">校验通过，无异常诊断记录。</div>
+              <div className="text-[var(--ink-secondary)]">校验通过，无异常诊断记录。</div>
             ) : (
               <ul className="space-y-1.5">
                 {allDiagnostics.map((d, i) => (
@@ -317,10 +437,10 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
                     key={i}
                     className={`rounded-lg border px-3 py-1.5 ${
                       d.severity === 'error'
-                        ? 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'
+                        ? 'border-red-200 bg-red-50 text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-200'
                         : d.severity === 'warning'
-                          ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
-                          : 'border-[#E5E7EB] bg-white text-[#4B5563]'
+                          ? 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'
+                          : 'border-[var(--border-hairline)] bg-[var(--bg-main)] text-[var(--ink-secondary)]'
                     }`}
                   >
                     <span className="mr-2 font-mono text-[11px] font-semibold">[{d.code}]</span>
@@ -332,6 +452,47 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
           </div>
         )}
       </div>
+
+      {/* Completion status footer bar */}
+      {message.status === 'done' && (
+        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)]/60 pt-2 text-[11.5px] text-[var(--ink-secondary)]">
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            {message.isDemo ? (
+              <span>离线演示已就绪</span>
+            ) : message.elapsedMs ? (
+              <span className="tabular-nums">
+                回答已生成完毕 · 耗时 {(message.elapsedMs / 1000).toFixed(1)}s
+              </span>
+            ) : (
+              <span>回答已生成完毕</span>
+            )}
+          </span>
+
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => void handleCopyFull()}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              title="复制回答全文"
+            >
+              {copied ? <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
+              <span>{copied ? '已复制' : '复制全文'}</span>
+            </button>
+            {!message.isDemo && onRegenerate && (
+              <button
+                type="button"
+                onClick={() => onRegenerate(message.id)}
+                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                title="重新生成本条回答"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>重新生成</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

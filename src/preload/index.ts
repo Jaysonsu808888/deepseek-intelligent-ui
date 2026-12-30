@@ -4,6 +4,7 @@ import type {
   AppRuntimeInfo,
   AppSettings,
   CaptureRect,
+  ChatAttachment,
   Conversation,
   FeedbackDraft,
   FeedbackPreview,
@@ -48,6 +49,12 @@ export interface DeepSeekUIBridge {
 
   captureRectPng: (rect: CaptureRect, suggestedName?: string) => Promise<{ saved: boolean; path?: string }>
   saveFile: (filename: string, content: string) => Promise<{ saved: boolean; path?: string }>
+  pickAttachments: (mode?: 'image' | 'document' | 'any') => Promise<{ attachments: ChatAttachment[]; errors: string[] }>
+  parseAttachmentBytes: (payload: {
+    name: string
+    mimeType: string
+    bytes: Uint8Array | ArrayBuffer
+  }) => Promise<ChatAttachment>
 }
 
 const bridge: DeepSeekUIBridge = {
@@ -91,7 +98,9 @@ const bridge: DeepSeekUIBridge = {
 
   captureRectPng: (rect, suggestedName) =>
     ipcRenderer.invoke('export:capture-rect-png', rect, suggestedName),
-  saveFile: (filename, content) => ipcRenderer.invoke('export:save-file', filename, content)
+  saveFile: (filename, content) => ipcRenderer.invoke('export:save-file', filename, content),
+  pickAttachments: (mode = 'any') => ipcRenderer.invoke('attachments:pick', mode),
+  parseAttachmentBytes: (payload) => ipcRenderer.invoke('attachments:parse-bytes', payload)
 }
 
 contextBridge.exposeInMainWorld('deepseekUI', bridge)

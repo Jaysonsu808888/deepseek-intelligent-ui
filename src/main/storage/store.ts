@@ -12,7 +12,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reasoningEffort: 'high',
   updateChannel: 'stable',
   telemetryEnabled: false,
-  feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl
+  feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
+  theme: 'light'
 }
 
 function getStatePath(): string {

@@ -1,23 +1,43 @@
 import { APP_CONFIG, mapReasoningEffortToApi } from '@shared/appConfig'
 import type {
+  ApiMessageContent,
   BalanceInfo,
   ModelId,
   ReasoningEffortUI,
   UserBalanceResponse
 } from '@shared/types'
 
+/**
+ * Pure helper exported for tests:
+ * DeepSeek API supports native vision (`image_url`) on `deepseek-flash`, while `deepseek-v4-pro` is text-only.
+ * Automatically routes multimodal image requests from `deepseek-v4-pro` to `deepseek-flash`.
+ */
+export function resolveEffectiveModel(
+  requestedModel: ModelId,
+  messages: Array<{ content: ApiMessageContent }>
+): { model: ModelId; autoSwitched: boolean } {
+  const hasImage = messages.some(
+    (msg) => Array.isArray(msg.content) && msg.content.some((part) => part.type === 'image_url')
+  )
+  if (hasImage && requestedModel === 'deepseek-v4-pro') {
+    return { model: 'deepseek-flash', autoSwitched: true }
+  }
+  return { model: requestedModel, autoSwitched: false }
+}
+
 export interface DeepSeekStreamParams {
   apiKey: string
   baseUrl?: string
   model: ModelId
   reasoningEffort: ReasoningEffortUI
-  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: ApiMessageContent }>
   maxEmptyRetries?: number
   fetchImpl?: typeof fetch
   signal?: AbortSignal
   onReasoningDelta?: (delta: string) => void
   onContentDelta?: (delta: string) => void
   onStatus?: (note: string) => void
+  onEffectiveModel?: (effectiveModel: ModelId, autoSwitched: boolean) => void
 }
 
 export interface DeepSeekStreamResult {
@@ -149,13 +169,22 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
   const backoffSchedule = [600, 1500]
   let lastReasoning = ''
 
+  const { model: effectiveModel, autoSwitched } = resolveEffectiveModel(
+    params.model,
+    params.messages
+  )
+  params.onEffectiveModel?.(effectiveModel, autoSwitched)
+  if (autoSwitched) {
+    params.onStatus?.('检测到图片附件，已自动切换至多模态模型 deepseek-flash')
+  }
+
   for (let attempt = 1; attempt <= maxEmptyRetries + 1; attempt++) {
     if (params.signal?.aborted) {
       throw new DeepSeekApiError('ABORTED', '已停止生成')
     }
 
     const requestBody = {
-      model: params.model,
+      model: effectiveModel,
       messages: params.messages,
       stream: true,
       thinking: { type: 'enabled' },

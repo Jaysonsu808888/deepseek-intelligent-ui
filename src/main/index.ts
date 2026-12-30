@@ -41,6 +41,7 @@ import {
   submitFeedback
 } from './feedback/feedbackService'
 import { initMainSentry } from './telemetry/sentry'
+import { parseFileBuffer, pickAttachmentsDialog } from './attachments/attachmentService'
 
 let mainWindow: BrowserWindow | null = null
 const activeStreams = new Map<string, AbortController>()
@@ -127,6 +128,9 @@ function registerIpcHandlers(): void {
     if (patch.updateChannel) {
       applyUpdateChannel(patch.updateChannel)
     }
+    if (patch.theme) {
+      nativeTheme.themeSource = patch.theme
+    }
     return next
   })
 
@@ -176,7 +180,14 @@ function registerIpcHandlers(): void {
           onContentDelta: (delta) =>
             sendStreamEvent({ requestId: req.requestId, type: 'content', delta }),
           onStatus: (note) =>
-            sendStreamEvent({ requestId: req.requestId, type: 'status', note })
+            sendStreamEvent({ requestId: req.requestId, type: 'status', note }),
+          onEffectiveModel: (effectiveModel, autoSwitched) =>
+            sendStreamEvent({
+              requestId: req.requestId,
+              type: 'model',
+              effectiveModel,
+              autoSwitched
+            })
         })
         sendStreamEvent({
           requestId: req.requestId,
@@ -267,6 +278,27 @@ function registerIpcHandlers(): void {
     }
   )
 
+  ipcMain.handle(
+    'attachments:pick',
+    async (_event, mode: 'image' | 'document' | 'any' = 'any') => {
+      if (!mainWindow || mainWindow.isDestroyed()) return { attachments: [], errors: [] }
+      return pickAttachmentsDialog(mainWindow, mode)
+    }
+  )
+
+  ipcMain.handle(
+    'attachments:parse-bytes',
+    async (
+      _event,
+      payload: { name: string; mimeType: string; bytes: Uint8Array | ArrayBuffer }
+    ) => {
+      const buf = Buffer.from(
+        payload.bytes instanceof ArrayBuffer ? new Uint8Array(payload.bytes) : payload.bytes
+      )
+      return parseFileBuffer(payload.name, payload.mimeType || '', buf)
+    }
+  )
+
   ipcMain.handle('export:save-file', async (_event, filename: string, content: string) => {
     if (!mainWindow || mainWindow.isDestroyed()) return { saved: false }
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
@@ -298,9 +330,9 @@ function migrateLegacyUserData(): void {
 }
 
 app.whenReady().then(() => {
-  nativeTheme.themeSource = 'light'
-  app.setAccessibilitySupportEnabled(true)
   migrateLegacyUserData()
+  nativeTheme.themeSource = getSettings().theme || 'light'
+  app.setAccessibilitySupportEnabled(true)
   initMainSentry()
   registerIpcHandlers()
   createWindow()

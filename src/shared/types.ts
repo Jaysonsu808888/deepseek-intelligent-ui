@@ -1,6 +1,7 @@
 export type ModelId = 'deepseek-flash' | 'deepseek-v4-pro'
 export type ReasoningEffortUI = 'low' | 'medium' | 'high' | 'extra'
 export type UpdateChannel = 'stable' | 'beta'
+export type ThemeMode = 'light' | 'dark' | 'system'
 export type MessageViewMode = 'interactive' | 'source' | 'diagnostics'
 
 export type DiagnosticSeverity = 'info' | 'warning' | 'error'
@@ -27,6 +28,24 @@ export interface ViewStateSnapshot {
   updatedAt: number
 }
 
+export interface ChatAttachment {
+  id: string
+  kind: 'image' | 'document'
+  name: string
+  mimeType: string
+  sizeBytes: number
+  dataUrl?: string
+  extractedText?: string
+  truncated?: boolean
+  pageCount?: number
+}
+
+export type ApiContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string; detail?: 'auto' | 'low' | 'high' } }
+
+export type ApiMessageContent = string | ApiContentPart[]
+
 export interface ChatMessage {
   id: string
   role: 'user' | 'assistant'
@@ -34,6 +53,7 @@ export interface ChatMessage {
   reasoningContent?: string
   createdAt: number
   model?: ModelId
+  effectiveModel?: ModelId
   reasoningEffort?: ReasoningEffortUI
   elapsedMs?: number
   status?: 'streaming' | 'retrying' | 'repairing' | 'done' | 'error' | 'aborted'
@@ -45,6 +65,7 @@ export interface ChatMessage {
   isDemo?: boolean
   viewState?: ViewStateSnapshot
   attachedViewStateSummary?: string
+  attachments?: ChatAttachment[]
 }
 
 export interface Conversation {
@@ -63,6 +84,7 @@ export interface AppSettings {
   updateChannel: UpdateChannel
   telemetryEnabled: boolean
   feedbackRelayUrl: string
+  theme: ThemeMode
 }
 
 export interface ApiKeyStatus {
@@ -92,7 +114,7 @@ export interface StreamChatRequest {
   requestId: string
   messages: Array<{
     role: 'system' | 'user' | 'assistant'
-    content: string
+    content: ApiMessageContent
   }>
   model: ModelId
   reasoningEffort: ReasoningEffortUI
@@ -104,6 +126,7 @@ export type StreamChatEvent =
   | { requestId: string; type: 'reasoning'; delta: string }
   | { requestId: string; type: 'content'; delta: string }
   | { requestId: string; type: 'status'; note: string }
+  | { requestId: string; type: 'model'; effectiveModel: ModelId; autoSwitched: boolean }
   | { requestId: string; type: 'done'; elapsedMs: number; attemptCount: number }
   | { requestId: string; type: 'error'; code: string; message: string; statusCode?: number }
 

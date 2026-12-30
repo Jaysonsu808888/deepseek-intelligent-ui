@@ -294,12 +294,12 @@ export const Flowchart: React.FC<FlowchartProps> = ({
   )
 
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+    <div className="my-3 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)]">
       {/* Dedicated header outside SVG so title NEVER collides with nodes */}
       {title && (
-        <div className="flex items-center justify-between border-b border-[#E5E7EB] bg-[#FAFAFA] px-4 py-2.5">
-          <span className="text-[13px] font-semibold tracking-tight text-[#111827]">{title}</span>
-          <span className="text-[11px] text-[#6B7280]">自动拓扑布局</span>
+        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2.5">
+          <span className="text-[13px] font-semibold tracking-tight text-[var(--ink-primary)]">{title}</span>
+          <span className="text-[11px] text-[var(--ink-secondary)]">自动拓扑布局</span>
         </div>
       )}
       <div className="overflow-x-auto px-3 py-3">
@@ -320,7 +320,7 @@ export const Flowchart: React.FC<FlowchartProps> = ({
               markerHeight="7"
               orient="auto-start-reverse"
             >
-              <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="#111827" />
+              <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="var(--ink-primary)" />
             </marker>
           </defs>
 
@@ -330,8 +330,9 @@ export const Flowchart: React.FC<FlowchartProps> = ({
               <path
                 d={buildPolylinePath(edge.points)}
                 fill="none"
-                stroke="#374151"
+                stroke="var(--ink-primary)"
                 strokeWidth={1.6}
+                strokeOpacity={0.85}
                 markerEnd={`url(#${markerId})`}
               />
             </g>
@@ -349,8 +350,8 @@ export const Flowchart: React.FC<FlowchartProps> = ({
                 {node.type === 'decision' ? (
                   <polygon
                     points={`${node.cx},${top} ${left + node.width},${node.cy} ${node.cx},${top + node.height} ${left},${node.cy}`}
-                    fill="#FAFAFA"
-                    stroke="#111827"
+                    fill="var(--bg-subtle)"
+                    stroke="var(--ink-primary)"
                     strokeWidth={1.8}
                   />
                 ) : node.type === 'start' || node.type === 'end' ? (
@@ -361,15 +362,15 @@ export const Flowchart: React.FC<FlowchartProps> = ({
                     height={node.height}
                     rx={node.height / 2}
                     ry={node.height / 2}
-                    fill={node.type === 'start' ? '#111827' : '#FFFFFF'}
-                    stroke="#111827"
+                    fill={node.type === 'start' ? 'var(--accent-bg)' : 'var(--bg-main)'}
+                    stroke="var(--ink-primary)"
                     strokeWidth={node.type === 'end' ? 2.2 : 1.6}
                   />
                 ) : node.type === 'io' ? (
                   <polygon
                     points={`${left + 14},${top} ${left + node.width},${top} ${left + node.width - 14},${top + node.height} ${left},${top + node.height}`}
-                    fill="#FFFFFF"
-                    stroke="#111827"
+                    fill="var(--bg-main)"
+                    stroke="var(--ink-primary)"
                     strokeWidth={1.5}
                   />
                 ) : (
@@ -380,8 +381,8 @@ export const Flowchart: React.FC<FlowchartProps> = ({
                     height={node.height}
                     rx={10}
                     ry={10}
-                    fill="#FFFFFF"
-                    stroke="#111827"
+                    fill="var(--bg-main)"
+                    stroke="var(--ink-primary)"
                     strokeWidth={1.5}
                   />
                 )}
@@ -389,7 +390,7 @@ export const Flowchart: React.FC<FlowchartProps> = ({
                 <text
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fill={node.type === 'start' ? '#FFFFFF' : '#111827'}
+                  fill={node.type === 'start' ? 'var(--accent-fg)' : 'var(--ink-primary)'}
                   fontSize="13"
                   fontWeight={node.type === 'start' || node.type === 'end' || node.type === 'decision' ? '600' : '500'}
                 >
@@ -403,7 +404,7 @@ export const Flowchart: React.FC<FlowchartProps> = ({
             )
           })}
 
-          {/* Edge Labels drawn last with crisp white pill backing */}
+          {/* Edge Labels drawn last with crisp pill backing */}
           {layout.edges.map((edge, idx) =>
             edge.label &&
             edge.labelX !== undefined &&
@@ -417,8 +418,8 @@ export const Flowchart: React.FC<FlowchartProps> = ({
                   width={edge.labelWidth}
                   height={edge.labelHeight}
                   rx={11}
-                  fill="#FFFFFF"
-                  stroke="#D1D5DB"
+                  fill="var(--bg-main)"
+                  stroke="var(--border-strong)"
                   strokeWidth={1}
                 />
                 <text
@@ -428,7 +429,7 @@ export const Flowchart: React.FC<FlowchartProps> = ({
                   dominantBaseline="central"
                   fontSize="11.5"
                   fontWeight="600"
-                  fill="#111827"
+                  fill="var(--ink-primary)"
                 >
                   {edge.label}
                 </text>

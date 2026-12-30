@@ -29,9 +29,11 @@ export interface WaveformChartProps {
   markers?: WaveformMarkerDef[]
   state: Record<string, unknown>
   computed: Record<string, unknown>
+  isDark?: boolean
 }
 
-const DEFAULT_PALETTE = ['#111827', '#2563EB', '#6B7280', '#059669']
+const LIGHT_PALETTE = ['#111827', '#2563EB', '#6B7280', '#059669']
+const DARK_PALETTE = ['#ECECEC', '#60A5FA', '#9B9B9B', '#34D399']
 
 function formatTick(v: number): string {
   const abs = Math.abs(v)
@@ -77,7 +79,8 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
   series,
   markers = [],
   state,
-  computed
+  computed,
+  isDark = false
 }) => {
   const [data, setData] = useState<{
     xs: number[]
@@ -218,17 +221,27 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
     setHoverIdx(best)
   }
 
+  const resolveSeriesColor = (s: WaveformSeriesDef, idx: number) => {
+    const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE
+    if (!s.color) return palette[idx % palette.length]
+    const lc = s.color.toLowerCase()
+    if (isDark && (lc === '#111827' || lc === '#000' || lc === '#000000' || lc === 'black')) {
+      return '#ECECEC'
+    }
+    return s.color
+  }
+
   return (
-    <div className="my-3 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+    <div className="my-3 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)]">
       {/* Dedicated header + external legend above SVG so labels never occlude curves */}
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E5E7EB] bg-[#FAFAFA] px-4 py-2.5">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2.5">
         <div>
-          {title && <div className="text-[13px] font-semibold text-[#111827]">{title}</div>}
-          {subtitle && <div className="mt-0.5 text-[11px] text-[#6B7280]">{subtitle}</div>}
+          {title && <div className="text-[13px] font-semibold text-[var(--ink-primary)]">{title}</div>}
+          {subtitle && <div className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">{subtitle}</div>}
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[#374151]">
+        <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--ink-secondary)]">
           {series.map((s, idx) => {
-            const color = s.color || DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length]
+            const color = resolveSeriesColor(s, idx)
             return (
               <span key={`${s.label}-${idx}`} className="inline-flex items-center gap-1.5">
                 <svg width="18" height="6" aria-hidden="true">
@@ -269,14 +282,14 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
             const y = mapY(t)
             return (
               <g key={`yg-${i}`}>
-                <line x1={M.left} y1={y} x2={W - M.right} y2={y} stroke="#F3F4F6" strokeWidth="1" />
+                <line x1={M.left} y1={y} x2={W - M.right} y2={y} stroke="var(--grid-line)" strokeWidth="1" />
                 <text
                   x={M.left - 8}
                   y={y}
                   textAnchor="end"
                   dominantBaseline="central"
                   fontSize="11"
-                  fill="#6B7280"
+                  fill="var(--ink-secondary)"
                   className="tabular-nums"
                 >
                   {formatTick(t)}
@@ -289,13 +302,13 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
             const x = mapX(t)
             return (
               <g key={`xg-${i}`}>
-                <line x1={x} y1={M.top} x2={x} y2={M.top + innerH} stroke="#F3F4F6" strokeWidth="1" />
+                <line x1={x} y1={M.top} x2={x} y2={M.top + innerH} stroke="var(--grid-line)" strokeWidth="1" />
                 <text
                   x={x}
                   y={M.top + innerH + 17}
                   textAnchor="middle"
                   fontSize="11"
-                  fill="#6B7280"
+                  fill="var(--ink-secondary)"
                   className="tabular-nums"
                 >
                   {formatTick(t)}
@@ -311,13 +324,14 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
             width={innerW}
             height={innerH}
             fill="none"
-            stroke="#D1D5DB"
+            stroke="var(--border-strong)"
             strokeWidth="1"
           />
 
           {/* Vertical markers with collision-free stacked pill badges */}
           {placedMarkers.items.map((item) => {
             const pillY = 6 + (placedMarkers.laneCount - 1 - item.lane) * 24
+            const mkColor = isDark && item.color.toLowerCase() === '#2563eb' ? '#60A5FA' : item.color
             return (
               <g key={`mk-${item.idx}`}>
                 <line
@@ -325,7 +339,7 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
                   y1={pillY + 18}
                   x2={item.mx}
                   y2={M.top + innerH}
-                  stroke={item.color}
+                  stroke={mkColor}
                   strokeWidth="1.3"
                   strokeDasharray="4 3"
                   opacity={0.85}
@@ -336,8 +350,8 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
                   width={item.badgeW}
                   height={18}
                   rx={9}
-                  fill="#FFFFFF"
-                  stroke={item.color}
+                  fill="var(--bg-main)"
+                  stroke={mkColor}
                   strokeWidth="1"
                 />
                 <text
@@ -347,7 +361,7 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
                   dominantBaseline="central"
                   fontSize="10.5"
                   fontWeight="600"
-                  fill={item.color}
+                  fill={mkColor}
                 >
                   {item.labelText}
                 </text>
@@ -359,7 +373,7 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
           <g clipPath="url(#wf-clip)">
             {series.map((s, si) => {
               const ys = data.seriesYs[si] || []
-              const color = s.color || DEFAULT_PALETTE[si % DEFAULT_PALETTE.length]
+              const color = resolveSeriesColor(s, si)
               let d = ''
               let drawing = false
               for (let i = 0; i < data.xs.length; i++) {
@@ -396,13 +410,13 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
                 y1={M.top}
                 x2={mapX(data.xs[hoverIdx])}
                 y2={M.top + innerH}
-                stroke="#9CA3AF"
+                stroke="var(--ink-secondary)"
                 strokeWidth="1"
               />
               {series.map((s, si) => {
                 const yv = data.seriesYs[si]?.[hoverIdx]
                 if (typeof yv !== 'number' || !Number.isFinite(yv)) return null
-                const color = s.color || DEFAULT_PALETTE[si % DEFAULT_PALETTE.length]
+                const color = resolveSeriesColor(s, si)
                 return (
                   <circle
                     key={`hc-${si}`}
@@ -410,7 +424,7 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
                     cy={mapY(yv)}
                     r={4}
                     fill={color}
-                    stroke="#FFFFFF"
+                    stroke="var(--bg-main)"
                     strokeWidth="1.5"
                   />
                 )
@@ -425,7 +439,7 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
             textAnchor="middle"
             fontSize="12"
             fontWeight="500"
-            fill="#374151"
+            fill="var(--ink-secondary)"
           >
             {xLabel}
           </text>
@@ -435,7 +449,7 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
             textAnchor="middle"
             fontSize="12"
             fontWeight="500"
-            fill="#374151"
+            fill="var(--ink-secondary)"
             transform={`rotate(-90 16 ${M.top + innerH / 2})`}
           >
             {yLabel}
@@ -444,14 +458,14 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
 
         {/* Live hover readout footer (external to SVG -> zero occlusion) */}
         {hoverIdx !== null && data.xs[hoverIdx] !== undefined && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#F3F4F6] px-3 py-1.5 text-[11.5px] text-[#374151] tabular-nums">
-            <span className="font-semibold text-[#111827]">x = {formatTick(data.xs[hoverIdx])}</span>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[var(--border-hairline)] px-3 py-1.5 text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
+            <span className="font-semibold text-[var(--ink-primary)]">x = {formatTick(data.xs[hoverIdx])}</span>
             {series.map((s, si) => {
               const yv = data.seriesYs[si]?.[hoverIdx]
               return (
                 <span key={si}>
                   {s.label}:{' '}
-                  <strong className="font-semibold text-[#111827]">
+                  <strong className="font-semibold text-[var(--ink-primary)]">
                     {typeof yv === 'number' && Number.isFinite(yv) ? yv.toFixed(2) : '—'}
                   </strong>
                 </span>

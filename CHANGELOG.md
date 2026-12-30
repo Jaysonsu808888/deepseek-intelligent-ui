@@ -4,6 +4,27 @@ All notable changes to **Deepseek Intelligent UI** will be documented in this fi
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-30
+
+### Added
+- **侧边栏对话自定义重命名**：鼠标悬停对话项显示「重命名」铅笔图标，也支持双击标题直接进入行内编辑（`Enter` / 失焦保存，`Esc` 取消，自动持久化到本地）。
+- **图片与文档上传入口**：输入框左侧新增圆形 `+` 菜单（「上传图片」「上传文档」），同时支持 `Ctrl+V` 粘贴剪贴板图片与窗口拖拽上传。
+  - **图片多模态**：支持 `PNG / JPG / WebP / GIF`（≤ 15 MB），通过 Base64 `image_url` 发送；当顶部选中纯文本模型 `deepseek-v4-pro` 且附带图片时，自动路由至多模态模型 `deepseek-flash` 并显示提示徽章/Toast。
+  - **本地文档解析**：纯 JS 方案解析 `PDF`（`unpdf`）、`DOCX`（`mammoth`）以及常见文本/代码文件（`.txt/.md/.csv/.json/.py/.c/.ts/.cir/.v` 等，单文件文本上限 30,000 字符并标注截断提示）。
+  - **用户消息附件预览**：气泡上方展示可点击放大预览的图片缩略图与文档信息芯片（页数 / 体积 / 截断状态）。
+- **ChatGPT 风格深色模式**：设置页新增「外观主题」三档即时切换（`浅色` / `深色` / `跟随系统`），采用 `#212121` 主画布、`#171717` 侧边栏、`#2F2F2F` 气泡与输入框、`#ECECEC` 正文配色，并同步切换 Windows 系统标题栏（`nativeTheme.themeSource`）；全部原生组件与 KaTeX 公式卡语义变量化，每个 `HtmlView` / `SvgView` 沙箱头部新增独立 `浅底 / 深底` 画布切换按钮。
+- **回答生成完毕提示栏**：每条已完成回答底部显示轻量提示（`✓ 回答已生成完毕 · 耗时 X.Xs`，离线演示显示 `离线演示已就绪`），右侧附「复制全文」与「重新生成」快捷操作。
+- **三层 DeepSeek 电路/SVG 防错位优化**：
+  1. 新增声明式网格组件 `<CircuitDiagram>`（内置电阻、电容、电感、运放、电压/电流源、节点、端口、接地与导线原语，模型无需手写像素坐标，下标采用标准内联 `<tspan dy="3.5">` 无 `x` 重置，并对相同 `label`/`value` 自动去重）。
+  2. `SandboxView.tsx` 新增 `sanitizeSvgSubscriptMarkup()` 剔除下标 `<tspan>` 上的异常 `x` 属性，并在运行时通过 `getBBox()` 自动检测并水平/垂直推开重叠 `<text>` 标签；同时增强深色模式下的 SVG 次要灰字提亮映射（`#4b5563/#6b7280/#555/#666` → `#a3a3a3`）。
+  3. 系统提示词优先引导模型使用 `<CircuitDiagram>`，并禁止用两个独立 `<text>` 或 `<tspan x="...">` 拼装上下标。
+
+### Removed
+- 移除输入框底部冗余说明行（原「白底黑字声明式 UI + QuickJS WASM 本地沙箱 · 拖动滑杆零 API 调用」与右下角版本号行），界面更清爽。
+
+### Tested
+- 新增 `tests/v11Features.test.ts`（10 条单测），全量 **6 个测试套件、27 条用例全部通过**，双端 `typecheck` 零报错。
+
 ## [1.0.0] - 2026-12-29
 
 ### Added

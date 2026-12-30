@@ -1,6 +1,7 @@
 import React from 'react'
 import type { AstNode, CompiledDocument } from '@shared/ui-engine/streamingCompiler'
 import { Flowchart, type FlowchartEdgeInput, type FlowchartNodeInput } from '@renderer/components/catalog/Flowchart'
+import { CircuitDiagram, type CircuitElementInput } from '@renderer/components/catalog/CircuitDiagram'
 import { WaveformChart, type WaveformMarkerDef, type WaveformSeriesDef } from '@renderer/components/catalog/WaveformChart'
 import { ComparePanel, DataTable, type CompareColumn } from '@renderer/components/catalog/ComparePanel'
 import { Timeline, type TimelineItem } from '@renderer/components/catalog/Timeline'
@@ -18,6 +19,7 @@ interface RenderNodesProps {
   nodes: AstNode[]
   state: Record<string, unknown>
   computed: Record<string, unknown>
+  isDark?: boolean
   onSetState: (key: string, value: unknown) => void
 }
 
@@ -25,6 +27,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
   nodes,
   state,
   computed,
+  isDark = false,
   onSetState
 }) => {
   return (
@@ -44,6 +47,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
               code={node.code}
               state={state}
               computed={computed}
+              isDark={isDark}
               onSetState={onSetState}
             />
           )
@@ -60,6 +64,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
               code={node.code}
               state={state}
               computed={computed}
+              isDark={isDark}
               onSetState={onSetState}
             />
           )
@@ -75,6 +80,17 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                 direction={(p.direction as 'TB' | 'LR') || 'TB'}
                 nodes={p.nodes as FlowchartNodeInput[]}
                 edges={(p.edges as FlowchartEdgeInput[]) || []}
+              />
+            )
+          case 'CircuitDiagram':
+            return (
+              <CircuitDiagram
+                key={`cd-${idx}`}
+                title={p.title as string | undefined}
+                subtitle={p.subtitle as string | undefined}
+                cols={p.cols as number | undefined}
+                rows={p.rows as number | undefined}
+                elements={p.elements as CircuitElementInput[]}
               />
             )
           case 'ComparePanel':
@@ -167,6 +183,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                 markers={(p.markers as WaveformMarkerDef[]) || []}
                 state={state}
                 computed={computed}
+                isDark={isDark}
               />
             )
           case 'Callout':
@@ -182,6 +199,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                     nodes={node.children}
                     state={state}
                     computed={computed}
+                    isDark={isDark}
                     onSetState={onSetState}
                   />
                 )}
@@ -219,13 +237,14 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
             return (
               <div key={`st-${idx}`} className={`my-3 flex ${dirClass} ${gapClass}`}>
                 {p.title ? (
-                  <div className="w-full text-[13px] font-semibold text-[#111827]">{String(p.title)}</div>
+                  <div className="w-full text-[13px] font-semibold text-[var(--ink-primary)]">{String(p.title)}</div>
                 ) : null}
                 {node.children && (
                   <DilNodeList
                     nodes={node.children}
                     state={state}
                     computed={computed}
+                    isDark={isDark}
                     onSetState={onSetState}
                   />
                 )}
@@ -246,7 +265,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
             return (
               <div key={`gr-${idx}`} className="my-3">
                 {p.title ? (
-                  <div className="mb-2 text-[13px] font-semibold text-[#111827]">{String(p.title)}</div>
+                  <div className="mb-2 text-[13px] font-semibold text-[var(--ink-primary)]">{String(p.title)}</div>
                 ) : null}
                 <div className={`grid items-stretch ${colClass} ${gapClass}`}>
                   {node.children && (
@@ -254,6 +273,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                       nodes={node.children}
                       state={state}
                       computed={computed}
+                      isDark={isDark}
                       onSetState={onSetState}
                     />
                   )}
@@ -274,8 +294,9 @@ export const RenderedCompiledDoc: React.FC<{
   degraded?: boolean
   state: Record<string, unknown>
   computed: Record<string, unknown>
+  isDark?: boolean
   onSetState: (key: string, value: unknown) => void
-}> = ({ compiled, degraded, state, computed, onSetState }) => {
+}> = ({ compiled, degraded, state, computed, isDark = false, onSetState }) => {
   if (degraded) {
     return <MarkdownBlock text={compiled.fallbackMarkdown} />
   }
@@ -284,6 +305,7 @@ export const RenderedCompiledDoc: React.FC<{
       nodes={compiled.nodes}
       state={state}
       computed={computed}
+      isDark={isDark}
       onSetState={onSetState}
     />
   )

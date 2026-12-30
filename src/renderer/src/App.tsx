@@ -2,16 +2,22 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUp,
   Bell,
+  FileText,
+  Image as ImageIcon,
   KeyRound,
   MessageSquare,
   MessageSquarePlus,
   PanelLeft,
+  Pencil,
   Play,
+  Plus,
   RefreshCw,
   Settings,
   Square,
   Trash2,
-  Wallet
+  Upload,
+  Wallet,
+  X
 } from 'lucide-react'
 import {
   APP_CONFIG,
@@ -20,9 +26,12 @@ import {
   STARTER_PROMPTS
 } from '@shared/appConfig'
 import type {
+  ApiContentPart,
   ApiKeyStatus,
+  ApiMessageContent,
   AppRuntimeInfo,
   AppSettings,
+  ChatAttachment,
   ChatMessage,
   Conversation,
   ModelId,
@@ -51,7 +60,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   reasoningEffort: 'high',
   updateChannel: 'stable',
   telemetryEnabled: false,
-  feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl
+  feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
+  theme: 'light'
 }
 
 interface ActiveStreamMeta {
@@ -62,10 +72,55 @@ interface ActiveStreamMeta {
   rawReasoning: string
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function buildApiMessageContent(
+  text: string,
+  attachments?: ChatAttachment[],
+  stateLoopback?: string
+): ApiMessageContent {
+  const docBlocks = (attachments || [])
+    .filter((a) => a.kind === 'document' && a.extractedText)
+    .map((a) => {
+      const metaParts: string[] = []
+      if (a.pageCount) metaParts.push(`共 ${a.pageCount} 页`)
+      if (a.truncated) metaParts.push('已截断至前 30,000 字符')
+      const meta = metaParts.length > 0 ? `（${metaParts.join('，')}）` : ''
+      return `[附件文档：${a.name}${meta}]\n\`\`\`\n${a.extractedText}\n\`\`\``
+    })
+
+  const textParts = [text, ...docBlocks]
+  if (stateLoopback) textParts.push(stateLoopback)
+  const combinedText = textParts.filter(Boolean).join('\n\n')
+
+  const images = (attachments || []).filter((a) => a.kind === 'image' && a.dataUrl)
+  if (images.length === 0) {
+    return combinedText
+  }
+
+  const contentParts: ApiContentPart[] = [{ type: 'text', text: combinedText }]
+  for (const img of images) {
+    contentParts.push({
+      type: 'image_url',
+      image_url: { url: img.dataUrl!, detail: 'auto' }
+    })
+  }
+  return contentParts
+}
+
 export default function App() {
   const [loaded, setLoaded] = useState(false)
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia
+      ? window.matchMedia('(prefers-color-scheme: dark)').matches
+      : false
+  )
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [activeConvId, setActiveConvId] = useState<string | null>(null)
   const [keyStatus, setKeyStatus] = useState<ApiKeyStatus>({
@@ -85,6 +140,12 @@ export default function App() {
   })
 
   const [input, setInput] = useState('')
+  const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([])
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false)
+  const [isDraggingFile, setIsDraggingFile] = useState(false)
+  const [editingConvId, setEditingConvId] = useState<string | null>(null)
+  const [editingTitle, setEditingTitle] = useState('')
+
   const [streamingReqId, setStreamingReqId] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
@@ -98,10 +159,42 @@ export default function App() {
   const scrollEndRef = useRef<HTMLDivElement | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const viewStateMapRef = useRef<Map<string, ViewStateSnapshot>>(new Map())
+  const attachMenuRef = useRef<HTMLDivElement | null>(null)
+  const dragDepthRef = useRef(0)
+  const skipBlurSaveRef = useRef(false)
 
   conversationsRef.current = conversations
   activeConvIdRef.current = activeConvId
   settingsRef.current = settings
+
+  // Sync system dark preference and apply `html.dark`
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return
+    const mq = window.matchMedia('(prefers-color-scheme: dark)')
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches)
+    setSystemDark(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+
+  const isDark =
+    settings.theme === 'dark' || (settings.theme === 'system' && systemDark)
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark)
+  }, [isDark])
+
+  // Close attach popover on outside click
+  useEffect(() => {
+    if (!attachMenuOpen) return
+    const onMouseDown = (e: MouseEvent) => {
+      if (attachMenuRef.current && !attachMenuRef.current.contains(e.target as Node)) {
+        setAttachMenuOpen(false)
+      }
+    }
+    window.addEventListener('mousedown', onMouseDown)
+    return () => window.removeEventListener('mousedown', onMouseDown)
+  }, [attachMenuOpen])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -208,7 +301,7 @@ export default function App() {
         window.deepseekUI.getUpdateState()
       ])
       if (!mounted) return
-      setSettings(persisted.settings)
+      setSettings({ ...DEFAULT_SETTINGS, ...persisted.settings })
       setConversations(persisted.conversations)
       setActiveConvId(persisted.activeConversationId)
       setKeyStatus(kStatus)
@@ -233,6 +326,17 @@ export default function App() {
     const offStream = window.deepseekUI.onStreamEvent((ev: StreamChatEvent) => {
       const meta = streamMetaRef.current.get(ev.requestId)
       if (!meta) return
+
+      if (ev.type === 'model') {
+        mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
+          ...m,
+          effectiveModel: ev.effectiveModel
+        }))
+        if (ev.autoSwitched) {
+          showToast('检测到图片附件，已自动切换至多模态模型 deepseek-flash')
+        }
+        return
+      }
 
       if (ev.type === 'reasoning') {
         meta.rawReasoning += ev.delta
@@ -275,7 +379,6 @@ export default function App() {
         streamMetaRef.current.delete(ev.requestId)
         setStreamingReqId((curr) => (curr === ev.requestId ? null : curr))
         if (meta.isRepair) {
-          // Repair call failed -> keep original output and gracefully degrade to markdown
           mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
             ...m,
             status: 'done',
@@ -308,7 +411,6 @@ export default function App() {
         const compiled = compileMdxDil(meta.rawContent, { isStreaming: false })
 
         if (!meta.isRepair && compiled.hasBlockingErrors) {
-          // Trigger exactly 1 automatic self-repair round
           void triggerRepairRound(
             meta.conversationId,
             meta.assistantMessageId,
@@ -387,6 +489,11 @@ export default function App() {
     return buildViewStateContext(live.state, live.computed)
   }, [latestAssistantMsg, conversations])
 
+  const hasPendingImage = useMemo(
+    () => pendingAttachments.some((a) => a.kind === 'image'),
+    [pendingAttachments]
+  )
+
   const handleStateSnapshotChange = useCallback(
     (messageId: string, snapshot: ViewStateSnapshot) => {
       viewStateMapRef.current.set(messageId, snapshot)
@@ -396,7 +503,7 @@ export default function App() {
 
   const handleSaveSettings = async (patch: Partial<AppSettings>) => {
     const next = await window.deepseekUI.saveSettings(patch)
-    setSettings(next)
+    setSettings({ ...DEFAULT_SETTINGS, ...next })
     if (patch.telemetryEnabled) {
       initRendererSentry(true)
     }
@@ -405,6 +512,7 @@ export default function App() {
   const handleNewChat = () => {
     setActiveConvId(null)
     setInput('')
+    setPendingAttachments([])
     schedulePersistConversations(conversationsRef.current, null)
   }
 
@@ -415,6 +523,39 @@ export default function App() {
       const nextActive = activeConvId === id ? (next[0]?.id ?? null) : activeConvId
       setActiveConvId(nextActive)
       schedulePersistConversations(next, nextActive)
+      return next
+    })
+  }
+
+  const startRename = (conv: Conversation, e?: React.MouseEvent) => {
+    e?.stopPropagation()
+    skipBlurSaveRef.current = false
+    setEditingConvId(conv.id)
+    setEditingTitle(conv.title)
+  }
+
+  const cancelRename = () => {
+    skipBlurSaveRef.current = true
+    setEditingConvId(null)
+    setEditingTitle('')
+  }
+
+  const commitRename = (convId: string) => {
+    if (skipBlurSaveRef.current) {
+      skipBlurSaveRef.current = false
+      return
+    }
+    const trimmed = editingTitle.trim()
+    setEditingConvId(null)
+    setEditingTitle('')
+    if (!trimmed) return
+    setConversations((prev) => {
+      const existing = prev.find((c) => c.id === convId)
+      if (!existing || existing.title === trimmed) return prev
+      const next = prev.map((c) =>
+        c.id === convId ? { ...c, title: trimmed.slice(0, 60), updatedAt: Date.now() } : c
+      )
+      schedulePersistConversations(next, activeConvIdRef.current)
       return next
     })
   }
@@ -430,8 +571,100 @@ export default function App() {
     setActiveConvId(conv.id)
   }
 
+  const handlePickAttachments = async (mode: 'image' | 'document') => {
+    setAttachMenuOpen(false)
+    try {
+      const { attachments, errors } = await window.deepseekUI.pickAttachments(mode)
+      if (attachments.length > 0) {
+        setPendingAttachments((prev) => [...prev, ...attachments])
+      }
+      if (errors.length > 0) {
+        showToast(errors[0])
+      }
+    } catch {
+      showToast('打开文件选择器失败，请重试')
+    }
+  }
+
+  const appendParsedFiles = async (files: File[]) => {
+    if (files.length === 0) return
+    const added: ChatAttachment[] = []
+    let firstErr: string | null = null
+    for (const file of files) {
+      try {
+        const buf = await file.arrayBuffer()
+        const att = await window.deepseekUI.parseAttachmentBytes({
+          name: file.name || `粘贴图片-${Date.now()}.png`,
+          mimeType: file.type || '',
+          bytes: new Uint8Array(buf)
+        })
+        added.push(att)
+      } catch (err) {
+        if (!firstErr) {
+          firstErr = err instanceof Error ? err.message : `读取文件失败：${file.name}`
+        }
+      }
+    }
+    if (added.length > 0) {
+      setPendingAttachments((prev) => [...prev, ...added])
+    }
+    if (firstErr) {
+      showToast(firstErr)
+    }
+  }
+
+  const handleTextareaPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const items = Array.from(e.clipboardData?.items || [])
+    const imageFiles: File[] = []
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.startsWith('image/')) {
+        const f = item.getAsFile()
+        if (f) imageFiles.push(f)
+      }
+    }
+    if (imageFiles.length > 0) {
+      e.preventDefault()
+      void appendParsedFiles(imageFiles)
+    }
+  }
+
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!Array.from(e.dataTransfer.types || []).includes('Files')) return
+    e.preventDefault()
+    dragDepthRef.current += 1
+    setIsDraggingFile(true)
+  }
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!Array.from(e.dataTransfer.types || []).includes('Files')) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+  }
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!Array.from(e.dataTransfer.types || []).includes('Files')) return
+    e.preventDefault()
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+    if (dragDepthRef.current === 0) setIsDraggingFile(false)
+  }
+
+  const handleDrop = (e: React.DragEvent) => {
+    if (!Array.from(e.dataTransfer.types || []).includes('Files')) return
+    e.preventDefault()
+    dragDepthRef.current = 0
+    setIsDraggingFile(false)
+    const files = Array.from(e.dataTransfer.files || [])
+    void appendParsedFiles(files)
+  }
+
+  const removePendingAttachment = (id: string) => {
+    setPendingAttachments((prev) => prev.filter((a) => a.id !== id))
+  }
+
   const handleSend = async (overrideText?: string) => {
-    const text = (overrideText ?? input).trim()
+    const attachmentsToSend = overrideText !== undefined ? [] : pendingAttachments
+    const rawText = (overrideText ?? input).trim()
+    const text = rawText || (attachmentsToSend.length > 0 ? '请分析我上传的内容' : '')
     if (!text || streamingReqId) return
 
     if (!keyStatus.configured) {
@@ -444,7 +677,6 @@ export default function App() {
     const userMsgId = `u-${now}`
     const assistantMsgId = `a-${now + 1}`
 
-    // Capture live view_state loop-back from latest assistant message
     const latestLiveSnapshot = latestAssistantMsg
       ? (viewStateMapRef.current.get(latestAssistantMsg.id) ?? latestAssistantMsg.viewState)
       : undefined
@@ -457,7 +689,8 @@ export default function App() {
       role: 'user',
       content: text,
       createdAt: now,
-      attachedViewStateSummary: stateLoopbackText || undefined
+      attachedViewStateSummary: stateLoopbackText || undefined,
+      attachments: attachmentsToSend.length > 0 ? attachmentsToSend : undefined
     }
 
     const assistantMsg: ChatMessage = {
@@ -474,9 +707,11 @@ export default function App() {
     let historyBefore: ChatMessage[] = []
 
     if (!targetConvId) {
+      const titleSeed =
+        rawText || (attachmentsToSend[0] ? `分析 ${attachmentsToSend[0].name}` : text)
       const newConv: Conversation = {
         id: `conv-${now}`,
-        title: text.slice(0, 26),
+        title: titleSeed.slice(0, 26),
         createdAt: now,
         updatedAt: now,
         messages: [userMsg, assistantMsg]
@@ -507,19 +742,25 @@ export default function App() {
     }
 
     setInput('')
+    if (overrideText === undefined) {
+      setPendingAttachments([])
+    }
     setTimeout(() => scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 60)
 
-    const reqMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-      { role: 'system', content: INTELLIGENT_UI_SYSTEM_PROMPT }
-    ]
+    const reqMessages: Array<{
+      role: 'system' | 'user' | 'assistant'
+      content: ApiMessageContent
+    }> = [{ role: 'system', content: INTELLIGENT_UI_SYSTEM_PROMPT }]
 
     for (const msg of historyBefore) {
       if (msg.role === 'user') {
         reqMessages.push({
           role: 'user',
-          content: msg.attachedViewStateSummary
-            ? `${msg.content}\n\n${msg.attachedViewStateSummary}`
-            : msg.content
+          content: buildApiMessageContent(
+            msg.content,
+            msg.attachments,
+            msg.attachedViewStateSummary
+          )
         })
       } else if (msg.role === 'assistant' && msg.content.trim()) {
         reqMessages.push({ role: 'assistant', content: msg.content })
@@ -528,13 +769,99 @@ export default function App() {
 
     reqMessages.push({
       role: 'user',
-      content: stateLoopbackText ? `${text}\n\n${stateLoopbackText}` : text
+      content: buildApiMessageContent(text, attachmentsToSend, stateLoopbackText || undefined)
     })
 
     const reqId = `req-${now}-${Math.random().toString(36).slice(2, 6)}`
     streamMetaRef.current.set(reqId, {
       conversationId: targetConvId,
       assistantMessageId: assistantMsgId,
+      isRepair: false,
+      rawContent: '',
+      rawReasoning: ''
+    })
+    setStreamingReqId(reqId)
+
+    await window.deepseekUI.startStream({
+      requestId: reqId,
+      model: settings.model,
+      reasoningEffort: settings.reasoningEffort,
+      baseUrl: settings.baseUrl,
+      messages: reqMessages
+    })
+  }
+
+  const handleRegenerate = async (assistantMessageId: string) => {
+    if (streamingReqId || !activeConversation) return
+    if (!keyStatus.configured) {
+      showToast('请先在设置中填写 DeepSeek API Key')
+      setSettingsOpen(true)
+      return
+    }
+    const idx = activeConversation.messages.findIndex((m) => m.id === assistantMessageId)
+    if (idx <= 0) return
+    let userIdx = -1
+    for (let i = idx - 1; i >= 0; i--) {
+      if (activeConversation.messages[i].role === 'user') {
+        userIdx = i
+        break
+      }
+    }
+    if (userIdx === -1) return
+
+    const targetConvId = activeConversation.id
+    const targetUserMsg = activeConversation.messages[userIdx]
+    const historyBefore = activeConversation.messages.slice(0, userIdx)
+
+    mutateAssistantMessage(targetConvId, assistantMessageId, (m) => ({
+      ...m,
+      content: '',
+      reasoningContent: '',
+      elapsedMs: undefined,
+      diagnostics: undefined,
+      degraded: false,
+      repaired: false,
+      errorMessage: undefined,
+      model: settings.model,
+      effectiveModel: undefined,
+      reasoningEffort: settings.reasoningEffort,
+      status: 'streaming',
+      statusNote: '正在重新生成...'
+    }))
+
+    const reqMessages: Array<{
+      role: 'system' | 'user' | 'assistant'
+      content: ApiMessageContent
+    }> = [{ role: 'system', content: INTELLIGENT_UI_SYSTEM_PROMPT }]
+
+    for (const msg of historyBefore) {
+      if (msg.role === 'user') {
+        reqMessages.push({
+          role: 'user',
+          content: buildApiMessageContent(
+            msg.content,
+            msg.attachments,
+            msg.attachedViewStateSummary
+          )
+        })
+      } else if (msg.role === 'assistant' && msg.content.trim()) {
+        reqMessages.push({ role: 'assistant', content: msg.content })
+      }
+    }
+
+    reqMessages.push({
+      role: 'user',
+      content: buildApiMessageContent(
+        targetUserMsg.content,
+        targetUserMsg.attachments,
+        targetUserMsg.attachedViewStateSummary
+      )
+    })
+
+    const reqId = `regen-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    streamMetaRef.current.set(reqId, {
+      conversationId: targetConvId,
+      assistantMessageId,
       isRepair: false,
       rawContent: '',
       rawReasoning: ''
@@ -562,30 +889,30 @@ export default function App() {
 
   if (!loaded) {
     return (
-      <div className="flex h-full items-center justify-center bg-white text-[13px] text-[#6B7280]">
+      <div className="flex h-full items-center justify-center bg-[var(--bg-main)] text-[13px] text-[var(--ink-secondary)]">
         正在启动 {APP_CONFIG.appName}...
       </div>
     )
   }
 
   return (
-    <div className="flex h-full overflow-hidden bg-white text-[#111827]">
+    <div className="flex h-full overflow-hidden bg-[var(--bg-main)] text-[var(--ink-primary)]">
       {/* Collapsible Left Sidebar */}
       {sidebarOpen && (
-        <aside className="flex w-[258px] shrink-0 flex-col border-r border-[#E5E7EB] bg-[#F9F9F9]">
+        <aside className="flex w-[262px] shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)]">
           <div className="flex items-center justify-between px-3 py-3">
             <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#111827] text-[11px] font-bold text-white">
+              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--accent-bg)] text-[11px] font-bold text-[var(--accent-fg)]">
                 D
               </span>
-              <span className="truncate text-[13px] font-semibold tracking-tight text-[#111827]">
+              <span className="truncate text-[13px] font-semibold tracking-tight text-[var(--ink-primary)]">
                 Deepseek Intelligent UI
               </span>
             </div>
             <button
               type="button"
               onClick={() => setSidebarOpen(false)}
-              className="rounded-lg p-1.5 text-[#6B7280] hover:bg-[#ECECEC] hover:text-[#111827]"
+              className="rounded-lg p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               title="收起侧边栏"
             >
               <PanelLeft className="h-4 w-4" />
@@ -596,7 +923,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleNewChat}
-              className="flex w-full items-center gap-2 rounded-xl border border-[#E5E7EB] bg-white px-3 py-2 text-[13px] font-medium text-[#111827] shadow-2xs transition-colors hover:bg-[#F3F4F6]"
+              className="flex w-full items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3 py-2 text-[13px] font-medium text-[var(--ink-primary)] shadow-2xs transition-colors hover:bg-[var(--bg-hover)]"
             >
               <MessageSquarePlus className="h-4 w-4" />
               新建对话
@@ -605,40 +932,83 @@ export default function App() {
 
           <div className="flex-1 select-none overflow-y-auto px-2 py-1">
             {conversations.length === 0 ? (
-              <div className="px-3 py-6 text-center text-[12px] text-[#9CA3AF]">
+              <div className="px-3 py-6 text-center text-[12px] text-[var(--ink-secondary)]">
                 暂无历史对话
               </div>
             ) : (
               <ul className="space-y-0.5">
                 {conversations.map((conv) => {
                   const active = conv.id === activeConvId
+                  const isEditing = editingConvId === conv.id
                   return (
                     <li key={conv.id}>
                       <div
                         role="button"
                         tabIndex={0}
-                        onClick={() => setActiveConvId(conv.id)}
+                        onClick={() => {
+                          if (!isEditing) setActiveConvId(conv.id)
+                        }}
                         onKeyDown={(e) => {
-                          if (e.key === 'Enter') setActiveConvId(conv.id)
+                          if (!isEditing && e.key === 'Enter') setActiveConvId(conv.id)
                         }}
                         className={`group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[12.5px] transition-colors ${
                           active
-                            ? 'bg-[#ECECEC] font-medium text-[#111827]'
-                            : 'text-[#374151] hover:bg-[#F0F0F0]'
+                            ? 'bg-[var(--bg-hover)] font-medium text-[var(--ink-primary)]'
+                            : 'text-[var(--ink-primary)] opacity-85 hover:bg-[var(--bg-hover)] hover:opacity-100'
                         }`}
                       >
-                        <span className="flex min-w-0 items-center gap-2 truncate">
-                          <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[#6B7280]" />
-                          <span className="truncate">{conv.title}</span>
+                        <span className="flex min-w-0 flex-1 items-center gap-2">
+                          <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)]" />
+                          {isEditing ? (
+                            <input
+                              type="text"
+                              autoFocus
+                              value={editingTitle}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={(e) => setEditingTitle(e.target.value)}
+                              onKeyDown={(e) => {
+                                e.stopPropagation()
+                                if (e.key === 'Enter') {
+                                  e.preventDefault()
+                                  commitRename(conv.id)
+                                } else if (e.key === 'Escape') {
+                                  e.preventDefault()
+                                  cancelRename()
+                                }
+                              }}
+                              onBlur={() => commitRename(conv.id)}
+                              className="w-full rounded border border-[var(--border-strong)] bg-[var(--bg-main)] px-1.5 py-0.5 text-[12.5px] font-normal text-[var(--ink-primary)] outline-none focus:border-[var(--accent-bg)]"
+                            />
+                          ) : (
+                            <span
+                              className="truncate"
+                              onDoubleClick={(e) => startRename(conv, e)}
+                              title={`${conv.title}（双击或点击铅笔图标重命名）`}
+                            >
+                              {conv.title}
+                            </span>
+                          )}
                         </span>
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteConversation(conv.id, e)}
-                          className="ml-1 hidden rounded p-1 text-[#9CA3AF] hover:bg-white hover:text-[#DC2626] group-hover:block"
-                          title="删除对话"
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </button>
+                        {!isEditing && (
+                          <span className="ml-1 hidden shrink-0 items-center gap-0.5 group-hover:flex">
+                            <button
+                              type="button"
+                              onClick={(e) => startRename(conv, e)}
+                              className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-main)] hover:text-[var(--ink-primary)]"
+                              title="重命名对话"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteConversation(conv.id, e)}
+                              className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-main)] hover:text-red-500"
+                              title="删除对话"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </span>
+                        )}
                       </div>
                     </li>
                   )
@@ -648,12 +1018,12 @@ export default function App() {
           </div>
 
           {/* Sidebar footer: balance + ops actions */}
-          <div className="space-y-1.5 border-t border-[#E5E7EB] p-2.5 text-[12px]">
+          <div className="space-y-1.5 border-t border-[var(--border-hairline)] p-2.5 text-[12px]">
             {keyStatus.configured ? (
-              <div className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 border border-[#E5E7EB]">
-                <span className="flex items-center gap-1.5 text-[#4B5563]">
+              <div className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5">
+                <span className="flex items-center gap-1.5 text-[var(--ink-secondary)]">
                   <Wallet className="h-3.5 w-3.5" />
-                  <span className="tabular-nums">
+                  <span className="tabular-nums text-[var(--ink-primary)]">
                     {balance?.ok && balance.primaryCny
                       ? `¥${balance.primaryCny.total_balance}`
                       : balance?.error
@@ -664,7 +1034,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void refreshBalance()}
-                  className="rounded p-0.5 text-[#6B7280] hover:text-[#111827]"
+                  className="rounded p-0.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                   title="刷新余额"
                 >
                   <RefreshCw className={`h-3 w-3 ${balanceLoading ? 'animate-spin' : ''}`} />
@@ -674,7 +1044,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="flex w-full items-center gap-2 rounded-lg border border-[#E5E7EB] bg-white px-2.5 py-1.5 text-[#111827] hover:bg-[#F3F4F6]"
+                className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5 text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 填入 DeepSeek API Key
@@ -685,7 +1055,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[#4B5563] hover:bg-[#ECECEC] hover:text-[#111827]"
+                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
                 <Settings className="h-3.5 w-3.5" />
                 设置
@@ -693,7 +1063,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setFeedbackOpen(true)}
-                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[#4B5563] hover:bg-[#ECECEC] hover:text-[#111827]"
+                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
                 <Bell className="h-3.5 w-3.5" />
                 反馈
@@ -701,7 +1071,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => void handleCheckUpdates()}
-                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[#4B5563] hover:bg-[#ECECEC] hover:text-[#111827]"
+                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                 title="检查更新"
               >
                 <span className="tabular-nums">v{runtimeInfo?.appVersion || APP_CONFIG.version}</span>
@@ -712,15 +1082,34 @@ export default function App() {
       )}
 
       {/* Main Column */}
-      <main className="flex min-w-0 flex-1 flex-col bg-white">
+      <main
+        className="relative flex min-w-0 flex-1 flex-col bg-[var(--bg-main)]"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {/* Drag-and-drop overlay */}
+        {isDraggingFile && (
+          <div className="pointer-events-none absolute inset-3 z-40 flex flex-col items-center justify-center rounded-3xl border-2 border-dashed border-[var(--accent-bg)] bg-[var(--bg-main)]/85 backdrop-blur-xs">
+            <Upload className="h-8 w-8 text-[var(--ink-primary)]" />
+            <div className="mt-2 text-[15px] font-semibold text-[var(--ink-primary)]">
+              松开以上传图片或文档
+            </div>
+            <div className="mt-1 text-[12px] text-[var(--ink-secondary)]">
+              支持 PNG / JPG / WebP / GIF、PDF、DOCX 以及常见文本与代码文件
+            </div>
+          </div>
+        )}
+
         {/* Top Bar: model + reasoning effort switchers */}
-        <header className="flex h-[54px] shrink-0 items-center justify-between border-b border-[#F0F1F3] px-4">
+        <header className="flex h-[54px] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-4">
           <div className="flex items-center gap-2">
             {!sidebarOpen && (
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="rounded-lg p-1.5 text-[#6B7280] hover:bg-[#F3F4F6] hover:text-[#111827]"
+                className="rounded-lg p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                 title="展开侧边栏"
               >
                 <PanelLeft className="h-4 w-4" />
@@ -728,7 +1117,7 @@ export default function App() {
             )}
 
             {/* Model selector */}
-            <div className="inline-flex rounded-xl bg-[#F4F4F5] p-0.5 text-[12px]">
+            <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 text-[12px]">
               {MODEL_OPTIONS.map((m) => {
                 const active = settings.model === m.id
                 return (
@@ -738,13 +1127,17 @@ export default function App() {
                     title={m.description}
                     onClick={() => void handleSaveSettings({ model: m.id as ModelId })}
                     className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition-colors ${
-                      active ? 'bg-white text-[#111827] shadow-2xs' : 'text-[#6B7280] hover:text-[#111827]'
+                      active
+                        ? 'bg-[var(--bg-main)] text-[var(--ink-primary)] shadow-2xs'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
                     <span>{m.label}</span>
                     <span
                       className={`rounded px-1 text-[10px] ${
-                        active ? 'bg-[#111827] text-white' : 'bg-[#E5E7EB] text-[#4B5563]'
+                        active
+                          ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                          : 'bg-[var(--bg-hover)] text-[var(--ink-secondary)]'
                       }`}
                     >
                       {m.badge}
@@ -757,8 +1150,10 @@ export default function App() {
 
           {/* Reasoning Effort selector */}
           <div className="flex items-center gap-2">
-            <span className="hidden text-[11.5px] text-[#6B7280] sm:inline">思考强度</span>
-            <div className="inline-flex rounded-xl bg-[#F4F4F5] p-0.5 text-[11.5px]">
+            <span className="hidden text-[11.5px] text-[var(--ink-secondary)] sm:inline">
+              思考强度
+            </span>
+            <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 text-[11.5px]">
               {REASONING_EFFORT_OPTIONS.map((opt) => {
                 const active = settings.reasoningEffort === opt.id
                 return (
@@ -770,7 +1165,9 @@ export default function App() {
                       void handleSaveSettings({ reasoningEffort: opt.id as ReasoningEffortUI })
                     }
                     className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
-                      active ? 'bg-[#111827] text-white' : 'text-[#6B7280] hover:text-[#111827]'
+                      active
+                        ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                     }`}
                   >
                     {opt.label}
@@ -785,25 +1182,25 @@ export default function App() {
         <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
           {!activeConversation ? (
             <div className="mx-auto flex max-w-[780px] flex-col items-center pt-6 pb-8">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#111827] text-[18px] font-bold text-white shadow-xs">
+              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--accent-bg)] text-[18px] font-bold text-[var(--accent-fg)] shadow-xs">
                 D
               </div>
-              <h1 className="mt-4 text-[24px] font-semibold tracking-tight text-[#111827]">
+              <h1 className="mt-4 text-[24px] font-semibold tracking-tight text-[var(--ink-primary)]">
                 Deepseek Intelligent UI
               </h1>
-              <p className="mt-1.5 text-center text-[14px] text-[#6B7280]">
-                回答不只是文字，而是为每个问题定制的白底黑字交互界面。
+              <p className="mt-1.5 text-center text-[14px] text-[var(--ink-secondary)]">
+                回答不只是文字，而是为每个问题定制的自适应交互界面。
               </p>
 
               {/* First-run onboarding card when no API key is configured */}
               {!keyStatus.configured && (
-                <div className="mt-6 w-full rounded-2xl border border-[#E5E7EB] bg-[#FAFAFA] p-4">
+                <div className="mt-6 w-full rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="text-[13.5px] font-semibold text-[#111827]">
+                      <div className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
                         首次使用 · 3 步开始
                       </div>
-                      <p className="mt-1 text-[12.5px] text-[#4B5563]">
+                      <p className="mt-1 text-[12.5px] text-[var(--ink-secondary)]">
                         1. 在 DeepSeek 开放平台创建 API Key → 2. 点击右侧填入（本机 DPAPI 加密）→ 3. 直接提问。没有 Key 也可先点击下方「离线演示」。
                       </p>
                     </div>
@@ -811,7 +1208,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleOpenDemoScenario('demo-rc-lowpass')}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-[12.5px] font-medium text-[#111827] hover:bg-[#F3F4F6]"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
                       >
                         <Play className="h-3.5 w-3.5" />
                         无 Key 离线试玩
@@ -819,7 +1216,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setSettingsOpen(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#111827] px-3.5 py-2 text-[12.5px] font-medium text-white hover:bg-[#1F2937]"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-bg)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--accent-fg)] hover:opacity-90"
                       >
                         <KeyRound className="h-3.5 w-3.5" />
                         填写 API Key
@@ -836,7 +1233,7 @@ export default function App() {
                   return (
                     <div
                       key={item.id}
-                      className="flex flex-col justify-between rounded-2xl border border-[#E5E7EB] bg-white p-4 transition-colors hover:border-[#111827]/40 hover:bg-[#FAFAFA]"
+                      className="flex flex-col justify-between rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-main)] p-4 transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-subtle)]"
                     >
                       <button
                         type="button"
@@ -849,19 +1246,21 @@ export default function App() {
                         }}
                         className="text-left"
                       >
-                        <span className="inline-block rounded-full bg-[#F4F4F5] px-2 py-0.5 text-[11px] font-medium text-[#4B5563]">
+                        <span className="inline-block rounded-full bg-[var(--bg-bubble)] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
                           {item.category}
                         </span>
-                        <div className="mt-2 text-[14px] font-semibold text-[#111827]">
+                        <div className="mt-2 text-[14px] font-semibold text-[var(--ink-primary)]">
                           {item.title}
                         </div>
-                        <div className="mt-1 text-[12px] text-[#6B7280]">{item.hint}</div>
+                        <div className="mt-1 text-[12px] text-[var(--ink-secondary)]">
+                          {item.hint}
+                        </div>
                       </button>
-                      <div className="mt-3 flex items-center justify-between border-t border-[#F3F4F6] pt-2 text-[11.5px]">
+                      <div className="mt-3 flex items-center justify-between border-t border-[var(--border-hairline)] pt-2 text-[11.5px]">
                         <button
                           type="button"
                           onClick={() => handleOpenDemoScenario(demoScenario.id)}
-                          className="text-[#4B5563] hover:text-[#111827]"
+                          className="text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                         >
                           查看离线演示
                         </button>
@@ -869,7 +1268,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => void handleSend(item.prompt)}
-                            className="font-medium text-[#111827] hover:underline"
+                            className="font-medium text-[var(--ink-primary)] hover:underline"
                           >
                             真实提问 →
                           </button>
@@ -886,7 +1285,9 @@ export default function App() {
                 <MessageTurn
                   key={msg.id}
                   message={msg}
+                  isDark={isDark}
                   onStateSnapshotChange={handleStateSnapshotChange}
+                  onRegenerate={handleRegenerate}
                   onToast={showToast}
                 />
               ))}
@@ -896,58 +1297,147 @@ export default function App() {
         </div>
 
         {/* Bottom Composer */}
-        <div className="shrink-0 bg-white px-4 pb-4 pt-2 sm:px-6">
+        <div className="shrink-0 bg-[var(--bg-main)] px-4 pb-4 pt-2 sm:px-6">
           <div className="mx-auto max-w-[820px]">
             {latestViewStateSummary && (
-              <div className="mb-1.5 flex items-center gap-1.5 px-2 text-[11px] text-[#6B7280]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#111827]" />
+              <div className="mb-1.5 flex items-center gap-1.5 px-2 text-[11px] text-[var(--ink-secondary)]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-bg)]" />
                 <span className="truncate">
                   追问将自动携带当前滑杆状态（view_state 回环）
                 </span>
               </div>
             )}
-            <div className="flex items-end gap-2 rounded-3xl border border-[#D1D5DB] bg-white px-4 py-2.5 shadow-xs focus-within:border-[#111827]">
-              <textarea
-                rows={1}
-                value={input}
-                onChange={(e) => {
-                  setInput(e.target.value)
-                  e.target.style.height = 'auto'
-                  e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey) {
-                    e.preventDefault()
-                    void handleSend()
-                  }
-                }}
-                placeholder="输入问题，例如：RC 低通滤波为什么衰减高频（Shift+Enter 换行）"
-                className="max-h-40 flex-1 resize-none bg-transparent py-1 text-[14.5px] leading-relaxed text-[#111827] placeholder-[#9CA3AF] outline-none"
-              />
-              {streamingReqId ? (
-                <button
-                  type="button"
-                  onClick={handleStop}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white transition-colors hover:bg-[#374151]"
-                  title="停止生成"
-                >
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleSend()}
-                  disabled={!input.trim()}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#111827] text-white transition-colors hover:bg-[#374151] disabled:bg-[#E5E7EB] disabled:text-[#9CA3AF]"
-                  title="发送"
-                >
-                  <ArrowUp className="h-4.5 w-4.5" />
-                </button>
+
+            <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-bubble)] px-3 py-2.5 shadow-xs focus-within:border-[var(--accent-bg)]">
+              {/* Pending Attachment Preview Strip */}
+              {pendingAttachments.length > 0 && (
+                <div className="mb-2 flex flex-wrap items-center gap-2 px-1">
+                  {pendingAttachments.map((att) =>
+                    att.kind === 'image' && att.dataUrl ? (
+                      <div
+                        key={att.id}
+                        className="group relative h-14 w-14 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)]"
+                        title={att.name}
+                      >
+                        <img
+                          src={att.dataUrl}
+                          alt={att.name}
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removePendingAttachment(att.id)}
+                          className="absolute right-0.5 top-0.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black"
+                          title="移除图片"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <div
+                        key={att.id}
+                        className="inline-flex max-w-[260px] items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5 text-[11.5px] text-[var(--ink-primary)]"
+                      >
+                        <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)]" />
+                        <span className="truncate font-medium">{att.name}</span>
+                        <span className="shrink-0 text-[10.5px] text-[var(--ink-secondary)]">
+                          {att.pageCount ? `${att.pageCount}p · ` : ''}
+                          {formatBytes(att.sizeBytes)}
+                          {att.truncated ? ' · 截断' : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removePendingAttachment(att.id)}
+                          className="ml-0.5 rounded-full p-0.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                          title="移除文档"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )
+                  )}
+
+                  {hasPendingImage && settings.model === 'deepseek-v4-pro' && (
+                    <span className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-blue-700 dark:border-blue-500/30 dark:bg-blue-500/15 dark:text-blue-300">
+                      发送图片将自动使用 deepseek-flash
+                    </span>
+                  )}
+                </div>
               )}
-            </div>
-            <div className="mt-2 flex items-center justify-between px-2 text-[11px] text-[#9CA3AF]">
-              <span>白底黑字声明式 UI + QuickJS WASM 本地沙箱 · 拖动滑杆零 API 调用</span>
-              <span>V{APP_CONFIG.version}</span>
+
+              <div className="flex items-end gap-2">
+                {/* Attach + button & popover */}
+                <div ref={attachMenuRef} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setAttachMenuOpen((v) => !v)}
+                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)]"
+                    title="上传图片或文档（也支持粘贴图片与拖拽）"
+                  >
+                    <Plus className="h-4.5 w-4.5" />
+                  </button>
+                  {attachMenuOpen && (
+                    <div className="absolute bottom-11 left-0 z-30 w-44 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] p-1 shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => void handlePickAttachments('image')}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <ImageIcon className="h-4 w-4 text-[var(--ink-secondary)]" />
+                        上传图片
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handlePickAttachments('document')}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                      >
+                        <FileText className="h-4 w-4 text-[var(--ink-secondary)]" />
+                        上传文档
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <textarea
+                  rows={1}
+                  value={input}
+                  onPaste={handleTextareaPaste}
+                  onChange={(e) => {
+                    setInput(e.target.value)
+                    e.target.style.height = 'auto'
+                    e.target.style.height = `${Math.min(160, e.target.scrollHeight)}px`
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault()
+                      void handleSend()
+                    }
+                  }}
+                  placeholder="输入问题，或粘贴 / 拖入图片与文档（Shift+Enter 换行）"
+                  className="max-h-40 flex-1 resize-none bg-transparent py-1.5 text-[14.5px] leading-relaxed text-[var(--ink-primary)] placeholder-[var(--ink-secondary)] outline-none"
+                />
+
+                {streamingReqId ? (
+                  <button
+                    type="button"
+                    onClick={handleStop}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[var(--accent-fg)] transition-opacity hover:opacity-85"
+                    title="停止生成"
+                  >
+                    <Square className="h-3.5 w-3.5 fill-current" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void handleSend()}
+                    disabled={!input.trim() && pendingAttachments.length === 0}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[var(--accent-fg)] transition-opacity hover:opacity-85 disabled:bg-[var(--border-hairline)] disabled:text-[var(--ink-secondary)]"
+                    title="发送"
+                  >
+                    <ArrowUp className="h-4.5 w-4.5" />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -987,7 +1477,7 @@ export default function App() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#111827] px-4 py-2 text-[12.5px] font-medium text-white shadow-lg">
+        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[var(--accent-bg)] px-4 py-2 text-[12.5px] font-medium text-[var(--accent-fg)] shadow-lg">
           {toast}
         </div>
       )}

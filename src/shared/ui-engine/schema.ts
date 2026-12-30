@@ -199,8 +199,38 @@ export const SvgViewPropsSchema = z.object({
   svg: z.string().optional()
 })
 
+export const CircuitElementSchema = z.object({
+  kind: z.enum([
+    'resistor',
+    'capacitor',
+    'inductor',
+    'opamp',
+    'ground',
+    'terminal',
+    'node',
+    'vsource',
+    'isource',
+    'wire'
+  ]),
+  from: z.tuple([z.number().finite(), z.number().finite()]),
+  to: z.tuple([z.number().finite(), z.number().finite()]).optional(),
+  label: z.string().optional(),
+  value: z.string().optional(),
+  labelPos: z.enum(['top', 'bottom', 'left', 'right']).optional(),
+  inverted: z.boolean().optional()
+})
+
+export const CircuitDiagramPropsSchema = z.object({
+  title: z.string().optional(),
+  subtitle: z.string().optional(),
+  cols: z.number().int().min(2).max(12).optional().default(5),
+  rows: z.number().int().min(2).max(8).optional().default(3),
+  elements: z.array(CircuitElementSchema).min(1)
+})
+
 export const COMPONENT_SCHEMAS = {
   Flowchart: FlowchartPropsSchema,
+  CircuitDiagram: CircuitDiagramPropsSchema,
   ComparePanel: ComparePanelPropsSchema,
   DataTable: DataTablePropsSchema,
   Timeline: TimelinePropsSchema,
@@ -225,6 +255,7 @@ export const CONTAINER_COMPONENTS = new Set<string>(['Stack', 'Grid', 'Callout']
 export const ESCAPE_HATCH_COMPONENTS = new Set<string>(['HtmlView', 'SvgView'])
 export const SELF_CLOSING_OR_LEAF_COMPONENTS = new Set<string>([
   'Flowchart',
+  'CircuitDiagram',
   'ComparePanel',
   'DataTable',
   'Timeline',

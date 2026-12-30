@@ -104,3 +104,38 @@
 3. **代码签名与正式上线**：申请 OV/EV 代码签名消除 SmartScreen 提示，部署正式反馈 Worker 与 Sentry 告警看板。
 4. **实验报告辅助导出**：支持将对话中的交互图表、读数表与 KaTeX 推导一键导出为 Markdown / PDF。
 5. **更精细的滑杆联动体验**：为 `HtmlView` 增加更多双向交互模板，并支持在设置中自定义默认思考强度与字号缩放。
+
+---
+
+## 七、V1.1.0 迭代开发日志（2026-12-30）
+
+### 1. 迭代来源（V1.0.0 验收反馈）
+1. 左侧对话名称支持自定义修改（悬停铅笔图标 + 双击行内编辑）。
+2. 增加图片与文档上传入口（`+` 菜单 + `Ctrl+V` 剪贴板图片 + 拖拽）。
+3. 增加 ChatGPT 风格深色模式（设置页 `浅色 / 深色 / 跟随系统` 三档 + 同步 `nativeTheme.themeSource` + 每卡 `深底 / 浅底` 切换）。
+4. 回答结束后底部显示提示文字（`✓ 回答已生成完毕 · 耗时 X.Xs` + `复制全文` + `重新生成`）。
+5. 移除输入框底下冗余提示行。
+6. 针对 DeepSeek 手写 SVG 电路图容易出现的文字/下标重叠（如 `v`+`i`、`v`+`o` 叠在一起）做专项优化。
+
+### 2. 核心实现与关键决策
+- **三层电路/SVG 防错位优化**：
+  - **Layer 1（声明式 `<CircuitDiagram>`）**：新增网格坐标电路组件（`resistor`/`capacitor`/`inductor`/`opamp`/`vsource`/`isource`/`node`/`terminal`/`ground`/`wire`），模型不再计算像素坐标，下标统一使用内联 `<tspan dy="3.5">` 且不重置 `x`。
+  - **Layer 2（沙箱净化与碰撞消解）**：在 `SandboxView.tsx` 新增导出纯函数 `sanitizeSvgSubscriptMarkup()` 剔除下标 `<tspan>` 的异常 `x` 属性，并在运行时利用 `getBBox()` 检测两两 `<text>` 包围盒碰撞，按水平（下标）或垂直（标注）自动推开。
+  - **Layer 3（提示词引导）**：在 `prompts.ts` 中将 `<CircuitDiagram>` 设为标准原理图首选，并明确禁止用多个 `<text>` 或带 `x` 的 `<tspan>` 拼装下标。
+- **多模态与文档解析流水线**：
+  - `src/main/attachments/attachmentService.ts` 使用纯 JS 依赖 `unpdf`（调用 `pdf.loadingTask.destroy()` 防泄漏）与 `mammoth.extractRawText`，零原生 C++ 编译风险；单文档提取文本上限 30,000 字符。
+  - `src/main/deepseek/client.ts` 新增 `resolveEffectiveModel()`：当 `deepseek-v4-pro`（纯文本）收到 `image_url` 多模态请求时自动切换至 `deepseek-flash`，并向前端推送 `model` 事件展示提示。
+- **ChatGPT 语义主题变量体系**：
+  - `main.css` 声明 `@custom-variant dark (&:where(.dark, .dark *));` 与 `:root` / `html.dark` 语义变量（`#212121` / `#171717` / `#2F2F2F` / `#383838` / `#ECECEC`），全面迁移目录组件、三大弹窗、`MessageTurn` 与 `App`。
+
+### 3. 实机验收发现并顺手修复的 4 个细节
+1. `SandboxView.tsx` 模板字符串注释中误写反引号（`` `v` + `i` ``）导致编译报错 → 移除反引号后双端 `typecheck` 零报错。
+2. 深色模式下旧版 `<SvgView>` 里的次要灰字（`#4b5563` / `#6b7280`）对比度偏低 → 在 `adaptHardcodedColorsForDark()` 增加灰字提亮映射至 `#a3a3a3`，实机 `05-dark-mode.png` 清晰度显著提升。
+3. 设置页主题说明文案在弹窗中孤字换行（`"栏。"`）→ 精简为单行 `切换即时生效；深色模式采用 ChatGPT 灰黑配色（#212121 / #171717）。`。
+4. 真实 DeepSeek 首次命中 `<CircuitDiagram>`（5.5s）时传入了 `{ label: "R", value: "R" }` 与 `{ label: "C", value: "C" }`，导致渲染成 `R (R)` / `C (C)` → 增加大小写无关去重判断，复验 `06-circuit-diagram.png` 中干净显示为 `R` / `C`，且 `v_i` / `v_o` 零重叠。
+
+### 4. V1.1.0 验证基线
+- `pnpm run typecheck`：双端 0 报错。
+- `pnpm run test`：**6 个测试套件、27 条用例全部通过**（含新增 `tests/v11Features.test.ts` 10 条）。
+- `pnpm run build`：通过（`main` / `preload` / `renderer` 全部正常打包）。
+- 实机 GUI 验证通过：深色首页、深色双电路与对比表、每卡独立 `浅底 / 深底` 切换、`+` 上传菜单、侧边栏双击行内重命名及恢复、回答结束提示栏、真实 DeepSeek `<CircuitDiagram>` 5.5s 零错位直出。
