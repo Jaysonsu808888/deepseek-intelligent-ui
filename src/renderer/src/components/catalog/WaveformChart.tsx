@@ -1,0 +1,465 @@
+import React, { useEffect, useMemo, useState } from 'react'
+import { sandboxClient } from '@renderer/engine/sandboxClient'
+
+export interface WaveformSeriesDef {
+  id?: string
+  label: string
+  expr: string
+  color?: string
+  dashed?: boolean
+  strokeWidth?: number
+}
+
+export interface WaveformMarkerDef {
+  label: string
+  xExpr: string
+  color?: string
+}
+
+export interface WaveformChartProps {
+  title?: string
+  subtitle?: string
+  xLabel: string
+  yLabel: string
+  xDomain: [number, number]
+  yDomain?: [number, number]
+  xScale?: 'linear' | 'log'
+  samples?: number
+  series: WaveformSeriesDef[]
+  markers?: WaveformMarkerDef[]
+  state: Record<string, unknown>
+  computed: Record<string, unknown>
+}
+
+const DEFAULT_PALETTE = ['#111827', '#2563EB', '#6B7280', '#059669']
+
+function formatTick(v: number): string {
+  const abs = Math.abs(v)
+  if (abs === 0) return '0'
+  if (abs >= 1e6) return `${(v / 1e6).toFixed(abs % 1e6 === 0 ? 0 : 1)}M`
+  if (abs >= 1e3) return `${(v / 1e3).toFixed(abs % 1e3 === 0 ? 0 : 1)}k`
+  if (abs >= 10) return v.toFixed(0)
+  if (abs >= 1) return v.toFixed(1).replace(/\.0$/, '')
+  return v.toFixed(2).replace(/\.?0+$/, '')
+}
+
+function buildTicks(domain: [number, number], scale: 'linear' | 'log'): number[] {
+  const [min, max] = domain
+  if (scale === 'log' && min > 0 && max > min) {
+    const startPow = Math.ceil(Math.log10(min))
+    const endPow = Math.floor(Math.log10(max))
+    const ticks: number[] = []
+    for (let p = startPow; p <= endPow; p++) {
+      ticks.push(Math.pow(10, p))
+    }
+    if (ticks.length < 3) {
+      return [min, Math.sqrt(min * max), max]
+    }
+    return ticks
+  }
+  const steps = 5
+  const out: number[] = []
+  for (let i = 0; i <= steps; i++) {
+    out.push(min + ((max - min) * i) / steps)
+  }
+  return out
+}
+
+export const WaveformChart: React.FC<WaveformChartProps> = ({
+  title,
+  subtitle,
+  xLabel,
+  yLabel,
+  xDomain,
+  yDomain,
+  xScale = 'linear',
+  samples = 160,
+  series,
+  markers = [],
+  state,
+  computed
+}) => {
+  const [data, setData] = useState<{
+    xs: number[]
+    seriesYs: Array<Array<number | null>>
+    markerXs: Array<number | null>
+  }>({ xs: [], seriesYs: [], markerXs: [] })
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null)
+
+  const stateKey = JSON.stringify(state)
+  const computedKey = JSON.stringify(computed)
+  const seriesKey = JSON.stringify(series)
+  const markersKey = JSON.stringify(markers)
+
+  useEffect(() => {
+    let cancelled = false
+    sandboxClient
+      .evalWaveform({
+        series: series.map((s) => ({ expr: s.expr })),
+        markers: markers.map((m) => ({ xExpr: m.xExpr })),
+        state,
+        computed,
+        xDomain,
+        xScale,
+        samples
+      })
+      .then((res) => {
+        if (!cancelled) setData(res)
+      })
+      .catch(() => {
+        // Keep previous curve intact on transient error
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [stateKey, computedKey, seriesKey, markersKey, xDomain[0], xDomain[1], xScale, samples])
+
+  const W = 720
+  const M = { left: 66, right: 26, top: 32, bottom: 48 }
+  const innerW = W - M.left - M.right
+  const plotH = 192
+
+  const computedYDomain = useMemo<[number, number]>(() => {
+    if (yDomain && yDomain[1] > yDomain[0]) return yDomain
+    let minY = Infinity
+    let maxY = -Infinity
+    for (const ys of data.seriesYs) {
+      for (const v of ys) {
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          minY = Math.min(minY, v)
+          maxY = Math.max(maxY, v)
+        }
+      }
+    }
+    if (!Number.isFinite(minY) || !Number.isFinite(maxY)) return [-1, 1]
+    if (Math.abs(maxY - minY) < 1e-6) return [minY - 1, maxY + 1]
+    const pad = (maxY - minY) * 0.12
+    return [minY - pad, maxY + pad]
+  }, [yDomain, data.seriesYs])
+
+  const mapX = (x: number) => {
+    const [x0, x1] = xDomain
+    if (xScale === 'log' && x0 > 0 && x1 > x0 && x > 0) {
+      return M.left + ((Math.log10(x) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0))) * innerW
+    }
+    return M.left + ((x - x0) / (x1 - x0 || 1)) * innerW
+  }
+
+  // Greedy lane packing for marker pills so nearby markers NEVER overlap horizontally
+  const placedMarkers = useMemo(() => {
+    const items = markers
+      .map((m, idx) => {
+        const mxVal = data.markerXs[idx]
+        if (typeof mxVal !== 'number' || !Number.isFinite(mxVal)) return null
+        if (mxVal < xDomain[0] || mxVal > xDomain[1]) return null
+        const mx = mapX(mxVal)
+        const labelText = `${m.label} = ${formatTick(mxVal)}`
+        const badgeW = Math.max(60, Math.ceil(labelText.length * 6.9 + 16))
+        const badgeX = Math.max(M.left, Math.min(W - M.right - badgeW, mx - badgeW / 2))
+        return {
+          idx,
+          mx,
+          color: m.color || '#2563EB',
+          labelText,
+          badgeW,
+          badgeX,
+          lane: 0
+        }
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null)
+      .sort((a, b) => a.badgeX - b.badgeX)
+
+    const laneRightEdges: number[] = []
+    for (const item of items) {
+      let lane = 0
+      while (lane < laneRightEdges.length && item.badgeX < laneRightEdges[lane] + 8) {
+        lane++
+      }
+      item.lane = lane
+      laneRightEdges[lane] = item.badgeX + item.badgeW
+    }
+    return {
+      items,
+      laneCount: laneRightEdges.length
+    }
+  }, [markers, data.markerXs, xDomain[0], xDomain[1], xScale])
+
+  const topOffset = placedMarkers.laneCount > 0 ? 10 + placedMarkers.laneCount * 24 : 20
+  const innerH = plotH
+  const H = topOffset + innerH + M.bottom
+  M.top = topOffset
+
+  const mapY = (y: number) => {
+    const [y0, y1] = computedYDomain
+    const clamped = Math.max(y0 - (y1 - y0) * 0.2, Math.min(y1 + (y1 - y0) * 0.2, y))
+    return M.top + innerH - ((clamped - y0) / (y1 - y0 || 1)) * innerH
+  }
+
+  const xTicks = useMemo(() => buildTicks(xDomain, xScale), [xDomain[0], xDomain[1], xScale])
+  const yTicks = useMemo(() => buildTicks(computedYDomain, 'linear'), [computedYDomain[0], computedYDomain[1]])
+
+  const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (data.xs.length === 0) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const svgX = ((e.clientX - rect.left) / rect.width) * W
+    if (svgX < M.left || svgX > W - M.right) {
+      setHoverIdx(null)
+      return
+    }
+    let best = 0
+    let bestDist = Infinity
+    for (let i = 0; i < data.xs.length; i++) {
+      const dist = Math.abs(mapX(data.xs[i]) - svgX)
+      if (dist < bestDist) {
+        bestDist = dist
+        best = i
+      }
+    }
+    setHoverIdx(best)
+  }
+
+  return (
+    <div className="my-3 overflow-hidden rounded-xl border border-[#E5E7EB] bg-white">
+      {/* Dedicated header + external legend above SVG so labels never occlude curves */}
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#E5E7EB] bg-[#FAFAFA] px-4 py-2.5">
+        <div>
+          {title && <div className="text-[13px] font-semibold text-[#111827]">{title}</div>}
+          {subtitle && <div className="mt-0.5 text-[11px] text-[#6B7280]">{subtitle}</div>}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[#374151]">
+          {series.map((s, idx) => {
+            const color = s.color || DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length]
+            return (
+              <span key={`${s.label}-${idx}`} className="inline-flex items-center gap-1.5">
+                <svg width="18" height="6" aria-hidden="true">
+                  <line
+                    x1="0"
+                    y1="3"
+                    x2="18"
+                    y2="3"
+                    stroke={color}
+                    strokeWidth="2"
+                    strokeDasharray={s.dashed ? '4 3' : undefined}
+                  />
+                </svg>
+                <span>{s.label}</span>
+              </span>
+            )
+          })}
+        </div>
+      </div>
+
+      <div className="px-2 py-2">
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          className="block h-auto w-full select-none"
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => setHoverIdx(null)}
+          role="img"
+          aria-label={title || '曲线图'}
+        >
+          <defs>
+            <clipPath id="wf-clip">
+              <rect x={M.left} y={M.top} width={innerW} height={innerH} />
+            </clipPath>
+          </defs>
+
+          {/* Gridlines */}
+          {yTicks.map((t, i) => {
+            const y = mapY(t)
+            return (
+              <g key={`yg-${i}`}>
+                <line x1={M.left} y1={y} x2={W - M.right} y2={y} stroke="#F3F4F6" strokeWidth="1" />
+                <text
+                  x={M.left - 8}
+                  y={y}
+                  textAnchor="end"
+                  dominantBaseline="central"
+                  fontSize="11"
+                  fill="#6B7280"
+                  className="tabular-nums"
+                >
+                  {formatTick(t)}
+                </text>
+              </g>
+            )
+          })}
+
+          {xTicks.map((t, i) => {
+            const x = mapX(t)
+            return (
+              <g key={`xg-${i}`}>
+                <line x1={x} y1={M.top} x2={x} y2={M.top + innerH} stroke="#F3F4F6" strokeWidth="1" />
+                <text
+                  x={x}
+                  y={M.top + innerH + 17}
+                  textAnchor="middle"
+                  fontSize="11"
+                  fill="#6B7280"
+                  className="tabular-nums"
+                >
+                  {formatTick(t)}
+                </text>
+              </g>
+            )
+          })}
+
+          {/* Axes border */}
+          <rect
+            x={M.left}
+            y={M.top}
+            width={innerW}
+            height={innerH}
+            fill="none"
+            stroke="#D1D5DB"
+            strokeWidth="1"
+          />
+
+          {/* Vertical markers with collision-free stacked pill badges */}
+          {placedMarkers.items.map((item) => {
+            const pillY = 6 + (placedMarkers.laneCount - 1 - item.lane) * 24
+            return (
+              <g key={`mk-${item.idx}`}>
+                <line
+                  x1={item.mx}
+                  y1={pillY + 18}
+                  x2={item.mx}
+                  y2={M.top + innerH}
+                  stroke={item.color}
+                  strokeWidth="1.3"
+                  strokeDasharray="4 3"
+                  opacity={0.85}
+                />
+                <rect
+                  x={item.badgeX}
+                  y={pillY}
+                  width={item.badgeW}
+                  height={18}
+                  rx={9}
+                  fill="#FFFFFF"
+                  stroke={item.color}
+                  strokeWidth="1"
+                />
+                <text
+                  x={item.badgeX + item.badgeW / 2}
+                  y={pillY + 9}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize="10.5"
+                  fontWeight="600"
+                  fill={item.color}
+                >
+                  {item.labelText}
+                </text>
+              </g>
+            )
+          })}
+
+          {/* Curves */}
+          <g clipPath="url(#wf-clip)">
+            {series.map((s, si) => {
+              const ys = data.seriesYs[si] || []
+              const color = s.color || DEFAULT_PALETTE[si % DEFAULT_PALETTE.length]
+              let d = ''
+              let drawing = false
+              for (let i = 0; i < data.xs.length; i++) {
+                const yv = ys[i]
+                if (typeof yv !== 'number' || !Number.isFinite(yv)) {
+                  drawing = false
+                  continue
+                }
+                const px = mapX(data.xs[i])
+                const py = mapY(yv)
+                d += drawing ? ` L ${px.toFixed(1)} ${py.toFixed(1)}` : `M ${px.toFixed(1)} ${py.toFixed(1)}`
+                drawing = true
+              }
+              return (
+                <path
+                  key={`sr-${si}`}
+                  d={d}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={s.strokeWidth ?? 2}
+                  strokeDasharray={s.dashed ? '6 4' : undefined}
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              )
+            })}
+          </g>
+
+          {/* Hover Crosshair */}
+          {hoverIdx !== null && data.xs[hoverIdx] !== undefined && (
+            <g>
+              <line
+                x1={mapX(data.xs[hoverIdx])}
+                y1={M.top}
+                x2={mapX(data.xs[hoverIdx])}
+                y2={M.top + innerH}
+                stroke="#9CA3AF"
+                strokeWidth="1"
+              />
+              {series.map((s, si) => {
+                const yv = data.seriesYs[si]?.[hoverIdx]
+                if (typeof yv !== 'number' || !Number.isFinite(yv)) return null
+                const color = s.color || DEFAULT_PALETTE[si % DEFAULT_PALETTE.length]
+                return (
+                  <circle
+                    key={`hc-${si}`}
+                    cx={mapX(data.xs[hoverIdx])}
+                    cy={mapY(yv)}
+                    r={4}
+                    fill={color}
+                    stroke="#FFFFFF"
+                    strokeWidth="1.5"
+                  />
+                )
+              })}
+            </g>
+          )}
+
+          {/* Axis Titles */}
+          <text
+            x={M.left + innerW / 2}
+            y={H - 10}
+            textAnchor="middle"
+            fontSize="12"
+            fontWeight="500"
+            fill="#374151"
+          >
+            {xLabel}
+          </text>
+          <text
+            x={16}
+            y={M.top + innerH / 2}
+            textAnchor="middle"
+            fontSize="12"
+            fontWeight="500"
+            fill="#374151"
+            transform={`rotate(-90 16 ${M.top + innerH / 2})`}
+          >
+            {yLabel}
+          </text>
+        </svg>
+
+        {/* Live hover readout footer (external to SVG -> zero occlusion) */}
+        {hoverIdx !== null && data.xs[hoverIdx] !== undefined && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#F3F4F6] px-3 py-1.5 text-[11.5px] text-[#374151] tabular-nums">
+            <span className="font-semibold text-[#111827]">x = {formatTick(data.xs[hoverIdx])}</span>
+            {series.map((s, si) => {
+              const yv = data.seriesYs[si]?.[hoverIdx]
+              return (
+                <span key={si}>
+                  {s.label}:{' '}
+                  <strong className="font-semibold text-[#111827]">
+                    {typeof yv === 'number' && Number.isFinite(yv) ? yv.toFixed(2) : '—'}
+                  </strong>
+                </span>
+              )
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}

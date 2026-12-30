@@ -1,0 +1,62 @@
+{
+  "name": "deepseek-intelligent-ui",
+  "version": "1.0.0",
+  "description": "Windows desktop interactive AI assistant powered by DeepSeek API with declarative MDX-DIL UI, QuickJS WASM sandbox, and sandboxed HTML/SVG escape hatch.",
+  "main": "./out/main/index.js",
+  "author": "Jayson",
+  "license": "MIT",
+  "homepage": "https://github.com/YOUR_GITHUB_OWNER/deepseek-intelligent-ui",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YOUR_GITHUB_OWNER/deepseek-intelligent-ui.git"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
+    "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
+    "typecheck": "pnpm run typecheck:node && pnpm run typecheck:web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dist:win": "electron-vite build && electron-builder --win --publish never",
+    "dist:win:nsis": "electron-vite build && electron-builder --win nsis --publish never",
+    "dist:win:portable": "electron-vite build && electron-builder --win portable --publish never"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^1.1.4",
+    "@jitl/quickjs-singlefile-browser-release-sync": "^0.31.0",
+    "@sentry/electron": "^7.20.2",
+    "electron-log": "^5.3.0",
+    "electron-updater": "^6.6.2",
+    "katex": "^0.16.22",
+    "lucide-react": "^0.511.0",
+    "quickjs-emscripten-core": "^0.31.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-markdown": "^10.1.0",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
+    "zod": "^3.24.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.7",
+    "@testing-library/jest-dom": "6.9.1",
+    "@testing-library/react": "^16.3.0",
+    "@types/dagre": "^0.7.53",
+    "@types/katex": "^0.16.7",
+    "@types/node": "^22.15.21",
+    "@types/react": "^19.1.5",
+    "@types/react-dom": "^19.1.5",
+    "@vitejs/plugin-react": "^4.4.1",
+    "electron": "^36.3.1",
+    "electron-builder": "^26.0.12",
+    "electron-vite": "^3.1.0",
+    "jsdom": "^26.1.0",
+    "tailwindcss": "^4.1.7",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.4"
+  }
+}

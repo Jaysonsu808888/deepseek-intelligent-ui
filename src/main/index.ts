@@ -1,0 +1,327 @@
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { join } from 'path'
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'fs'
+import { APP_CONFIG, getGitHubReleasesUrl, getGitHubRepoUrl } from '@shared/appConfig'
+import type {
+  AppRuntimeInfo,
+  AppSettings,
+  CaptureRect,
+  Conversation,
+  FeedbackDraft,
+  StreamChatEvent,
+  StreamChatRequest,
+  UpdateChannel
+} from '@shared/types'
+import {
+  clearApiKey,
+  getActiveApiKey,
+  getApiKeyStatus,
+  saveApiKey,
+  scrubSecrets
+} from './security/secretStore'
+import {
+  getSettings,
+  loadPersistedState,
+  saveConversations,
+  updateSettings
+} from './storage/store'
+import { DeepSeekApiError, fetchDeepSeekBalance, streamDeepSeekChat } from './deepseek/client'
+import {
+  applyUpdateChannel,
+  checkForUpdates,
+  getUpdateState,
+  initAutoUpdater,
+  quitAndInstallUpdate
+} from './updater/autoUpdater'
+import {
+  buildFeedbackPreview,
+  captureMainWindowPng,
+  exportFeedbackBundle,
+  resolveFeedbackRelayUrl,
+  submitFeedback
+} from './feedback/feedbackService'
+import { initMainSentry } from './telemetry/sentry'
+
+let mainWindow: BrowserWindow | null = null
+const activeStreams = new Map<string, AbortController>()
+
+function sendStreamEvent(event: StreamChatEvent): void {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('deepseek:stream-event', event)
+  }
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1320,
+    height: 880,
+    minWidth: 960,
+    minHeight: 640,
+    backgroundColor: '#FFFFFF',
+    title: APP_CONFIG.appName,
+    icon: join(__dirname, '../../resources/icon.ico'),
+    show: false,
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true
+    }
+  })
+
+  mainWindow.on('ready-to-show', () => {
+    mainWindow?.show()
+  })
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://') || url.startsWith('http://')) {
+      shell.openExternal(url)
+    }
+    return { action: 'deny' }
+  })
+
+  mainWindow.on('closed', () => {
+    for (const controller of activeStreams.values()) {
+      controller.abort()
+    }
+    activeStreams.clear()
+    mainWindow = null
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('app:get-runtime-info', (): AppRuntimeInfo => ({
+    appVersion: app.getVersion(),
+    electronVersion: process.versions.electron,
+    chromeVersion: process.versions.chrome,
+    nodeVersion: process.versions.node,
+    platform: process.platform,
+    arch: process.arch,
+    isPackaged: app.isPackaged,
+    repoUrl: getGitHubRepoUrl(),
+    releasesUrl: getGitHubReleasesUrl(),
+    relayConfigured: Boolean(resolveFeedbackRelayUrl()),
+    sentryConfigured: Boolean(APP_CONFIG.sentryDsn)
+  }))
+
+  ipcMain.handle('app:open-external', async (_event, url: string) => {
+    if (typeof url === 'string' && (url.startsWith('https://') || url.startsWith('http://'))) {
+      await shell.openExternal(url)
+      return true
+    }
+    return false
+  })
+
+  ipcMain.handle('store:load', () => loadPersistedState())
+
+  ipcMain.handle('store:save-settings', (_event, patch: Partial<AppSettings>) => {
+    const next = updateSettings(patch)
+    if (patch.updateChannel) {
+      applyUpdateChannel(patch.updateChannel)
+    }
+    return next
+  })
+
+  ipcMain.handle(
+    'store:save-conversations',
+    (_event, conversations: Conversation[], activeConversationId: string | null) => {
+      saveConversations(conversations, activeConversationId)
+      return true
+    }
+  )
+
+  ipcMain.handle('secret:get-status', () => getApiKeyStatus())
+  ipcMain.handle('secret:save-key', (_event, key: string) => saveApiKey(key))
+  ipcMain.handle('secret:clear-key', () => clearApiKey())
+
+  ipcMain.handle('deepseek:balance', async (_event, overrideBaseUrl?: string) => {
+    const { key } = getActiveApiKey()
+    const settings = getSettings()
+    return fetchDeepSeekBalance(key, overrideBaseUrl || settings.baseUrl)
+  })
+
+  ipcMain.handle('deepseek:test-connection', async (_event, testKey?: string, baseUrl?: string) => {
+    const candidate = testKey?.trim() || getActiveApiKey().key
+    const settings = getSettings()
+    return fetchDeepSeekBalance(candidate, baseUrl || settings.baseUrl)
+  })
+
+  ipcMain.handle('deepseek:stream-start', async (_event, req: StreamChatRequest) => {
+    const { key } = getActiveApiKey()
+    const settings = getSettings()
+    const controller = new AbortController()
+    activeStreams.set(req.requestId, controller)
+
+    // Execute async streaming without blocking invoke return
+    void (async () => {
+      try {
+        const result = await streamDeepSeekChat({
+          apiKey: key,
+          baseUrl: req.baseUrl || settings.baseUrl,
+          model: req.model,
+          reasoningEffort: req.reasoningEffort,
+          messages: req.messages,
+          maxEmptyRetries: req.isRepair ? 1 : 2,
+          signal: controller.signal,
+          onReasoningDelta: (delta) =>
+            sendStreamEvent({ requestId: req.requestId, type: 'reasoning', delta }),
+          onContentDelta: (delta) =>
+            sendStreamEvent({ requestId: req.requestId, type: 'content', delta }),
+          onStatus: (note) =>
+            sendStreamEvent({ requestId: req.requestId, type: 'status', note })
+        })
+        sendStreamEvent({
+          requestId: req.requestId,
+          type: 'done',
+          elapsedMs: result.elapsedMs,
+          attemptCount: result.attemptCount
+        })
+      } catch (err) {
+        if (err instanceof DeepSeekApiError) {
+          sendStreamEvent({
+            requestId: req.requestId,
+            type: 'error',
+            code: err.code,
+            message: scrubSecrets(err.message),
+            statusCode: err.statusCode
+          })
+        } else {
+          sendStreamEvent({
+            requestId: req.requestId,
+            type: 'error',
+            code: 'UNKNOWN',
+            message: scrubSecrets(err instanceof Error ? err.message : '未知错误')
+          })
+        }
+      } finally {
+        activeStreams.delete(req.requestId)
+      }
+    })()
+
+    return { accepted: true }
+  })
+
+  ipcMain.handle('deepseek:stream-abort', (_event, requestId: string) => {
+    const controller = activeStreams.get(requestId)
+    if (controller) {
+      controller.abort()
+      activeStreams.delete(requestId)
+      return true
+    }
+    return false
+  })
+
+  ipcMain.handle('updater:get-state', () => getUpdateState())
+  ipcMain.handle('updater:check', async (_event, manual: boolean) => checkForUpdates(manual))
+  ipcMain.handle('updater:set-channel', (_event, channel: UpdateChannel) => {
+    const next = updateSettings({ updateChannel: channel })
+    applyUpdateChannel(channel)
+    return next
+  })
+  ipcMain.handle('updater:install', () => {
+    quitAndInstallUpdate()
+    return true
+  })
+
+  ipcMain.handle('feedback:capture-window', async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return ''
+    return captureMainWindowPng(mainWindow)
+  })
+  ipcMain.handle('feedback:preview', (_event, draft: FeedbackDraft) => buildFeedbackPreview(draft))
+  ipcMain.handle('feedback:submit', async (_event, draft: FeedbackDraft) => submitFeedback(draft))
+  ipcMain.handle('feedback:export', async (_event, draft: FeedbackDraft) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { saved: false }
+    return exportFeedbackBundle(mainWindow, draft)
+  })
+
+  ipcMain.handle(
+    'export:capture-rect-png',
+    async (_event, rect: CaptureRect, suggestedName?: string) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return { saved: false }
+      const bounds = mainWindow.getContentBounds()
+      const safeRect = {
+        x: Math.max(0, Math.floor(rect.x)),
+        y: Math.max(0, Math.floor(rect.y)),
+        width: Math.max(10, Math.min(bounds.width - Math.max(0, Math.floor(rect.x)), Math.ceil(rect.width))),
+        height: Math.max(10, Math.min(bounds.height - Math.max(0, Math.floor(rect.y)), Math.ceil(rect.height)))
+      }
+      const image = await mainWindow.webContents.capturePage(safeRect)
+      const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+        title: '导出交互卡片截图',
+        defaultPath: suggestedName || `deepseek-intelligent-ui-${Date.now()}.png`,
+        filters: [{ name: 'PNG 图片', extensions: ['png'] }]
+      })
+      if (canceled || !filePath) {
+        return { saved: false }
+      }
+      writeFileSync(filePath, image.toPNG())
+      return { saved: true, path: filePath }
+    }
+  )
+
+  ipcMain.handle('export:save-file', async (_event, filename: string, content: string) => {
+    if (!mainWindow || mainWindow.isDestroyed()) return { saved: false }
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      title: '保存文件',
+      defaultPath: filename
+    })
+    if (canceled || !filePath) return { saved: false }
+    writeFileSync(filePath, content, 'utf-8')
+    return { saved: true, path: filePath }
+  })
+}
+
+function migrateLegacyUserData(): void {
+  try {
+    const legacyDir = join(app.getPath('appData'), 'deepseek-agent-ui')
+    const currentDir = app.getPath('userData')
+    if (legacyDir === currentDir || !existsSync(legacyDir)) return
+    mkdirSync(currentDir, { recursive: true })
+    for (const filename of ['Local State', 'deepseek-secret.bin', 'state.json']) {
+      const src = join(legacyDir, filename)
+      const dst = join(currentDir, filename)
+      if (existsSync(src) && !existsSync(dst)) {
+        copyFileSync(src, dst)
+      }
+    }
+  } catch {
+    // Non-fatal migration error
+  }
+}
+
+app.whenReady().then(() => {
+  nativeTheme.themeSource = 'light'
+  app.setAccessibilitySupportEnabled(true)
+  migrateLegacyUserData()
+  initMainSentry()
+  registerIpcHandlers()
+  createWindow()
+  initAutoUpdater()
+
+  // Silent startup update check in packaged builds
+  if (app.isPackaged) {
+    setTimeout(() => {
+      void checkForUpdates(false)
+    }, 3500)
+  }
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow()
+    }
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') {
+    app.quit()
+  }
+})

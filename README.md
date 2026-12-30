@@ -1,0 +1,140 @@
+# Deepseek Intelligent UI (V1.0.0)
+
+> 一款对标 ChatGPT Intelligent UI 的 **Windows 原生桌面软件**：填入 DeepSeek API Key 即可开箱使用。回答不再是大段纯文字，而是根据问题现场生成的**白底黑字交互界面**（流程图、双电路图、参数滑杆、实时波形、对比表、独立公式与随堂自测）。
+
+![Deepseek Intelligent UI 首页](./docs/assets/00-home.png)
+
+---
+
+## 一、核心亮点
+
+- **形态自适应（拒绝万物皆滑杆）**
+  - **流程 / 设计步骤 / 判断逻辑** → 自动拓扑流程图（Dagre 布局 + 菱形判断分支 + 白底 `是`/`否` 标签胶囊）
+  - **参数影响 / 滤波 / 频响** → 滑杆 + 实时读数卡 + 对数/线性波形曲线（QuickJS 本地 60fps 计算，零 API 调用）
+  - **双拓扑 / 方案对比** → 并排电路图（SVG/HTML 沙箱）+ 滑杆 + 实时读数 + 对比表
+  - **纯概念 / 公式推导** → 精简 Markdown + 居中卡片化 KaTeX 公式，不硬凑滑杆
+- **四层双轨架构**：MDX-DIL v1 声明式输出 → 流式增量编译器（自动闭合、Zod Schema 校验、禁传像素坐标、1 轮自动修复、降级兜底）→ 白底黑字原生组件目录 + 沙箱 `HtmlView`/`SvgView` 逃生舱 → QuickJS WASM 离线沙箱与 `view_state` 追问回环。
+- **开箱分享体验**：内置 4 个学科示例卡、**无 Key 离线演示模式**（没 Key 也能直接试玩 4 类交互界面）、回答右上角「交互 / 源码 / 诊断」切换、一键导出高清 PNG 截图。
+- **安全与真 App 运营能力**：
+  - API Key 仅通过 Windows DPAPI（`safeStorage`）加密存于本机，不上传、不写日志、不上报。
+  - 软件内预览式意见反馈（截图 + 版本/系统信息，默认不含聊天原文、绝不含 Key），配套 Cloudflare Worker 安全中转（GitHub Token 不进安装包）。
+  - `electron-updater` + GitHub Releases 自动更新（NSIS 安装版，`stable`/`beta` 双通道，失败可手动下载）。
+  - `@sentry/electron` 主/渲染双端脱敏崩溃上报（默认关闭，尊重用户隐私开关）。
+
+---
+
+## 二、真机实测效果（真实 DeepSeek `deepseek-flash` + `High`）
+
+| 1. 流程图（设计步骤与判断分支） | 2. 双电路对比（SVG 自动防裁切 + 滑杆 + 对比表） |
+| --- | --- |
+| ![负反馈放大电路设计流程](./docs/assets/01-flowchart.png) | ![电压并联与电流并联负反馈双电路](./docs/assets/02-dual-circuits.png) |
+| **8.0s 零报错直出**：Dagre 自动布局、无多余滑杆 | **双 `<SvgView>` 沙箱零裁切** + QuickJS 读数 + 自测题 |
+
+| 3. 波形与滑杆（RC 低通波特幅值图） | 4. 纯概念推导（独立居中公式，零多余滑杆） |
+| --- | --- |
+| ![RC 低通滤波幅频响应](./docs/assets/03-rc-lowpass.png) | ![深度负反馈条件概念推导](./docs/assets/04-concept-formula.png) |
+| **7.8s 零报错直出**：`fc=1591.5 Hz`，追问自动回环 `view_state` | **零滑杆硬凑**：独立卡片化 KaTeX 公式与数值示例 |
+
+---
+
+## 三、下载与安装（Windows x64）
+
+前往 Releases 页面下载（或从本地 `release/` 目录获取）：
+
+| 版本 | 安装包文件名 | 说明 |
+| --- | --- | --- |
+| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.0.0.exe` | 支持桌面/开始菜单快捷方式，**支持自动检查与更新** |
+| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.0.0.exe` | 免安装双击即用（不支持自动更新） |
+
+### 首次运行遇到 Windows SmartScreen 提示怎么办？
+
+V1.0.0 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
+1. 点击弹窗中的 **「更多信息」**；
+2. 点击右下角 **「仍要运行」** 即可正常安装或启动。
+
+---
+
+## 四、快速上手（3 步开始）
+
+1. 在 [DeepSeek 开放平台](https://platform.deepseek.com/) 创建 API Key（`sk-...`）。
+2. 打开 **Deepseek Intelligent UI** → 左下角 **「设置」** → 粘贴 Key → 点击 **「保存 Key」** 与 **「测试连接并查余额」**。
+3. 直接提问，或点击首页 4 张学科示例卡开始体验。
+
+> 暂时没有 API Key？点击首页 **「无 Key 离线试玩」** 或任意卡片底部的 **「查看离线演示」**，即可零成本体验全部 4 类交互界面。更多操作与 FAQ 见 [使用手册 `docs/USER_GUIDE.md`](./docs/USER_GUIDE.md)。
+
+---
+
+## 五、四层双轨架构
+
+```mermaid
+flowchart TB
+    subgraph Main["Electron Main Process"]
+        Key["safeStorage 密钥库\n(Windows DPAPI)"]
+        DS["DeepSeek API 客户端\n(SSE / reasoning_content / 重试 / 余额)"]
+        Ops["autoUpdater / Feedback Relay / Sentry 脱敏"]
+    end
+
+    subgraph Renderer["Electron Renderer (React 19 + Tailwind v4)"]
+        Compiler["Layer 2: 流式编译器 & 校验器\n(自动闭合 / Zod / 禁像素坐标 / 1轮自修复)"]
+        State["Layer 4: 本地状态管理\n(dirtyKeys 防回弹 / view_state 回环)"]
+        QJS["QuickJS WASM Worker 沙箱\n(单文件内联 / 50ms 中断 / 16MB 限制)"]
+        Native["Layer 3: 原生声明式组件轨\n(Flowchart / Waveform / Compare / Table / Quiz / KaTeX)"]
+        Escape["逃生舱轨: Sandboxed iframe\n(HtmlView / SvgView / getBBox 防裁切 / postMessage)"]
+    end
+
+    DS -- "SSE" --> Compiler --> State
+    State <--> QJS
+    State --> Native
+    State <--> Escape
+    State -- "view_state 快照" --> DS
+    DS --- Key
+    Ops --- Main
+```
+
+---
+
+## 六、本地开发与维护者发布配置
+
+```bash
+# 1. 安装依赖（pnpm v12 已在 pnpm-workspace.yaml 配置构建脚本白名单）
+pnpm install
+
+# 2. 启动开发预览
+pnpm dev
+
+# 3. 类型检查 / 单元测试 / 生产构建
+pnpm run typecheck
+pnpm run test
+pnpm run build
+
+# 4. 打包 Windows NSIS + Portable 双安装包（输出至 release/）
+pnpm run dist:win
+```
+
+### 发布到 GitHub 与开启运营能力（维护者）
+
+1. 将 [electron-builder.yml](./electron-builder.yml)、[package.json](./package.json) 与 [src/shared/appConfig.ts](./src/shared/appConfig.ts) 中的 `YOUR_GITHUB_OWNER` 替换为你的 GitHub 用户名/组织名（或在 GitHub Actions Variables 中配置 `VITE_GH_OWNER` / `VITE_GH_REPO`）。
+2. 如需开启无账号直提 GitHub Issues 的意见反馈：按 [relay/cloudflare-worker/README.md](./relay/cloudflare-worker/README.md) 部署免费 Cloudflare Worker，并在仓库 Variables 中填入 `VITE_FEEDBACK_RELAY_URL`（留空时自动降级为预填 Issue 跳转/导出本地反馈包）。
+3. 如需开启脱敏崩溃上报：在仓库 Variables 中填入 `VITE_SENTRY_DSN`（默认关闭，且严格遵守软件内隐私开关）。
+4. 推送语义化 Tag（如 `v1.0.0` 或 `v1.1.0-beta.1`）即可由 [.github/workflows/release.yml](./.github/workflows/release.yml) 自动构建并发布 Windows 双安装包及 `latest.yml` / `beta.yml`。
+
+---
+
+## 七、相关文档
+
+- [用户使用手册 (`docs/USER_GUIDE.md`)](./docs/USER_GUIDE.md)
+- [V1.0.0 开发日志 (`docs/DEV_LOG.md`)](./docs/DEV_LOG.md)
+- [变更记录 (`CHANGELOG.md`)](./CHANGELOG.md)
+- [反馈中转服务部署指南 (`relay/cloudflare-worker/README.md`)](./relay/cloudflare-worker/README.md)
+
+---
+
+## 八、致谢与开源协议
+
+本项目基于 **MIT License** 开源（见 [LICENSE](./LICENSE)）。架构设计与交互思路参考并致谢以下公开资料与开源项目：
+
+- OpenAI: *How we built Intelligent UI in ChatGPT*
+- Thesys / [thesysdev/open-intelligent-ui](https://github.com/thesysdev/open-intelligent-ui)（MIT License）
+- [XiaoDuoYa/openblocks-ui](https://github.com/XiaoDuoYa/openblocks-ui)（QuickJS 沙箱与共享状态思路）
+- [Disdjj/intelligent-ui-demo](https://github.com/Disdjj/intelligent-ui-demo)（流式 DSL 编译与 `view_state` 回环思路）
+- `yunyv/dsh-intelligent-ui` 与 `@ruofeng_x`（四层声明式契约与双轨渲染分析）

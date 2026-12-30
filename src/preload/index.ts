@@ -1,0 +1,97 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type {
+  ApiKeyStatus,
+  AppRuntimeInfo,
+  AppSettings,
+  CaptureRect,
+  Conversation,
+  FeedbackDraft,
+  FeedbackPreview,
+  FeedbackSubmitResult,
+  PersistedState,
+  StreamChatEvent,
+  StreamChatRequest,
+  UpdateChannel,
+  UpdateState,
+  UserBalanceResponse
+} from '@shared/types'
+
+export interface DeepSeekUIBridge {
+  getRuntimeInfo: () => Promise<AppRuntimeInfo>
+  openExternal: (url: string) => Promise<boolean>
+
+  loadState: () => Promise<PersistedState>
+  saveSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
+  saveConversations: (conversations: Conversation[], activeConversationId: string | null) => Promise<boolean>
+
+  getApiKeyStatus: () => Promise<ApiKeyStatus>
+  saveApiKey: (key: string) => Promise<ApiKeyStatus>
+  clearApiKey: () => Promise<ApiKeyStatus>
+
+  getBalance: (baseUrl?: string) => Promise<UserBalanceResponse>
+  testConnection: (testKey?: string, baseUrl?: string) => Promise<UserBalanceResponse>
+
+  startStream: (req: StreamChatRequest) => Promise<{ accepted: boolean }>
+  abortStream: (requestId: string) => Promise<boolean>
+  onStreamEvent: (handler: (event: StreamChatEvent) => void) => () => void
+
+  getUpdateState: () => Promise<UpdateState>
+  checkForUpdates: (manual: boolean) => Promise<UpdateState>
+  setUpdateChannel: (channel: UpdateChannel) => Promise<AppSettings>
+  installUpdate: () => Promise<boolean>
+  onUpdateState: (handler: (state: UpdateState) => void) => () => void
+
+  captureWindow: () => Promise<string>
+  previewFeedback: (draft: FeedbackDraft) => Promise<FeedbackPreview>
+  submitFeedback: (draft: FeedbackDraft) => Promise<FeedbackSubmitResult>
+  exportFeedbackBundle: (draft: FeedbackDraft) => Promise<{ saved: boolean; path?: string }>
+
+  captureRectPng: (rect: CaptureRect, suggestedName?: string) => Promise<{ saved: boolean; path?: string }>
+  saveFile: (filename: string, content: string) => Promise<{ saved: boolean; path?: string }>
+}
+
+const bridge: DeepSeekUIBridge = {
+  getRuntimeInfo: () => ipcRenderer.invoke('app:get-runtime-info'),
+  openExternal: (url) => ipcRenderer.invoke('app:open-external', url),
+
+  loadState: () => ipcRenderer.invoke('store:load'),
+  saveSettings: (patch) => ipcRenderer.invoke('store:save-settings', patch),
+  saveConversations: (conversations, activeConversationId) =>
+    ipcRenderer.invoke('store:save-conversations', conversations, activeConversationId),
+
+  getApiKeyStatus: () => ipcRenderer.invoke('secret:get-status'),
+  saveApiKey: (key) => ipcRenderer.invoke('secret:save-key', key),
+  clearApiKey: () => ipcRenderer.invoke('secret:clear-key'),
+
+  getBalance: (baseUrl) => ipcRenderer.invoke('deepseek:balance', baseUrl),
+  testConnection: (testKey, baseUrl) => ipcRenderer.invoke('deepseek:test-connection', testKey, baseUrl),
+
+  startStream: (req) => ipcRenderer.invoke('deepseek:stream-start', req),
+  abortStream: (requestId) => ipcRenderer.invoke('deepseek:stream-abort', requestId),
+  onStreamEvent: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: StreamChatEvent) => handler(payload)
+    ipcRenderer.on('deepseek:stream-event', listener)
+    return () => ipcRenderer.removeListener('deepseek:stream-event', listener)
+  },
+
+  getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
+  checkForUpdates: (manual) => ipcRenderer.invoke('updater:check', manual),
+  setUpdateChannel: (channel) => ipcRenderer.invoke('updater:set-channel', channel),
+  installUpdate: () => ipcRenderer.invoke('updater:install'),
+  onUpdateState: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, payload: UpdateState) => handler(payload)
+    ipcRenderer.on('updater:state', listener)
+    return () => ipcRenderer.removeListener('updater:state', listener)
+  },
+
+  captureWindow: () => ipcRenderer.invoke('feedback:capture-window'),
+  previewFeedback: (draft) => ipcRenderer.invoke('feedback:preview', draft),
+  submitFeedback: (draft) => ipcRenderer.invoke('feedback:submit', draft),
+  exportFeedbackBundle: (draft) => ipcRenderer.invoke('feedback:export', draft),
+
+  captureRectPng: (rect, suggestedName) =>
+    ipcRenderer.invoke('export:capture-rect-png', rect, suggestedName),
+  saveFile: (filename, content) => ipcRenderer.invoke('export:save-file', filename, content)
+}
+
+contextBridge.exposeInMainWorld('deepseekUI', bridge)

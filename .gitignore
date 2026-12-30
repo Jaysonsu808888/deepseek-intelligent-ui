@@ -1,0 +1,30 @@
+# Dependencies & builds
+node_modules/
+out/
+dist/
+release/
+coverage/
+*.log
+
+# Local env & secrets (NEVER commit real API keys!)
+.env
+.env.local
+.env.*.local
+deepseek-secret.bin
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Private project brief (kept locally, excluded from public repo)
+deepseek-agent-ui-brief*.md
+
+# Relay local secrets
+relay/cloudflare-worker/.dev.vars
+relay/cloudflare-worker/node_modules/
+relay/cloudflare-worker/.wrangler/
+
+# Temporary capture files
+*.tmp

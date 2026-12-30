@@ -1,0 +1,15 @@
+name = "deepseek-intelligent-ui-feedback-relay"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+[vars]
+GITHUB_OWNER = "YOUR_GITHUB_OWNER"
+GITHUB_REPO = "deepseek-intelligent-ui"
+
+# Rate limit: max 5 feedback submissions per hour per IP
+[[ratelimits]]
+name = "FEEDBACK_LIMITER"
+namespace_id = "1001"
+[ratelimits.simple]
+limit = 5
+period = 3600

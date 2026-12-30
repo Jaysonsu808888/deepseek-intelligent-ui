@@ -1,0 +1,40 @@
+appId: com.deepseekintelligentui.desktop
+productName: Deepseek Intelligent UI
+copyright: Copyright © 2026 Deepseek Intelligent UI Contributors
+directories:
+  output: release
+  buildResources: resources
+files:
+  - out/**/*
+  - resources/icon.ico
+  - resources/icon.png
+  - package.json
+  - "!**/*.map"
+  - "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}"
+asar: true
+generateUpdatesFilesForAllChannels: true
+publish:
+  - provider: github
+    owner: YOUR_GITHUB_OWNER
+    repo: deepseek-intelligent-ui
+    releaseType: release
+win:
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  artifactName: Deepseek-Intelligent-UI-Setup-${version}.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Deepseek Intelligent UI
+  deleteAppDataOnUninstall: false
+portable:
+  artifactName: Deepseek-Intelligent-UI-Portable-${version}.${ext}

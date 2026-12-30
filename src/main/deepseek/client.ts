@@ -1,0 +1,312 @@
+import { APP_CONFIG, mapReasoningEffortToApi } from '@shared/appConfig'
+import type {
+  BalanceInfo,
+  ModelId,
+  ReasoningEffortUI,
+  UserBalanceResponse
+} from '@shared/types'
+
+export interface DeepSeekStreamParams {
+  apiKey: string
+  baseUrl?: string
+  model: ModelId
+  reasoningEffort: ReasoningEffortUI
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+  maxEmptyRetries?: number
+  fetchImpl?: typeof fetch
+  signal?: AbortSignal
+  onReasoningDelta?: (delta: string) => void
+  onContentDelta?: (delta: string) => void
+  onStatus?: (note: string) => void
+}
+
+export interface DeepSeekStreamResult {
+  content: string
+  reasoningContent: string
+  elapsedMs: number
+  attemptCount: number
+}
+
+export class DeepSeekApiError extends Error {
+  code: string
+  statusCode?: number
+
+  constructor(code: string, message: string, statusCode?: number) {
+    super(message)
+    this.name = 'DeepSeekApiError'
+    this.code = code
+    this.statusCode = statusCode
+  }
+}
+
+export function normalizeBaseUrl(baseUrl?: string): string {
+  const raw = (baseUrl || APP_CONFIG.defaultBaseUrl).trim().replace(/\/+$/, '')
+  return raw || APP_CONFIG.defaultBaseUrl
+}
+
+function classifyHttpError(status: number, rawBody: string): DeepSeekApiError {
+  let detail = ''
+  try {
+    const parsed = JSON.parse(rawBody) as { error?: { message?: string }; message?: string }
+    detail = parsed?.error?.message || parsed?.message || ''
+  } catch {
+    detail = rawBody.slice(0, 200)
+  }
+
+  if (status === 401) {
+    return new DeepSeekApiError('INVALID_KEY', 'API Key 无效或已过期，请在设置中重新检查。', status)
+  }
+  if (status === 402) {
+    return new DeepSeekApiError('INSUFFICIENT_BALANCE', 'DeepSeek 账户余额不足，请充值后再试。', status)
+  }
+  if (status === 429) {
+    return new DeepSeekApiError('RATE_LIMITED', '请求过于频繁或触发限流，请稍后再试。', status)
+  }
+  if (status >= 500) {
+    return new DeepSeekApiError('SERVER_ERROR', `DeepSeek 服务暂不可用 (${status})${detail ? `：${detail}` : ''}`, status)
+  }
+  return new DeepSeekApiError('HTTP_ERROR', `请求失败 (${status})${detail ? `：${detail}` : ''}`, status)
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DeepSeekApiError('ABORTED', '已停止生成'))
+      return
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new DeepSeekApiError('ABORTED', '已停止生成'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+export interface SseChunk {
+  choices?: Array<{
+    delta?: {
+      content?: string | null
+      reasoning_content?: string | null
+    }
+    finish_reason?: string | null
+  }>
+}
+
+/**
+ * Parses buffered SSE text into complete JSON payloads and remaining tail buffer.
+ */
+export function parseSseBuffer(buffer: string): {
+  events: Array<{ done: boolean; chunk?: SseChunk }>
+  remainder: string
+} {
+  const normalized = buffer.replace(/\r\n/g, '\n')
+  const parts = normalized.split('\n\n')
+  const remainder = parts.pop() ?? ''
+  const events: Array<{ done: boolean; chunk?: SseChunk }> = []
+
+  for (const block of parts) {
+    const lines = block.split('\n')
+    const dataLines: string[] = []
+    for (const line of lines) {
+      const trimmed = line.trim()
+      if (!trimmed || trimmed.startsWith(':')) continue
+      if (trimmed.startsWith('data:')) {
+        dataLines.push(trimmed.slice(5).trim())
+      }
+    }
+    if (dataLines.length === 0) continue
+    const joined = dataLines.join('\n')
+    if (joined === '[DONE]') {
+      events.push({ done: true })
+      continue
+    }
+    try {
+      const chunk = JSON.parse(joined) as SseChunk
+      events.push({ done: false, chunk })
+    } catch {
+      // Ignore malformed partial SSE frames
+    }
+  }
+
+  return { events, remainder }
+}
+
+export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<DeepSeekStreamResult> {
+  const fetchFn = params.fetchImpl ?? fetch
+  const baseUrl = normalizeBaseUrl(params.baseUrl)
+  const maxEmptyRetries = params.maxEmptyRetries ?? 2
+  const startedAt = Date.now()
+  const url = `${baseUrl}/chat/completions`
+
+  if (!params.apiKey.trim()) {
+    throw new DeepSeekApiError('MISSING_KEY', '尚未配置 DeepSeek API Key，请在左下角「设置」中填入。')
+  }
+
+  const backoffSchedule = [600, 1500]
+  let lastReasoning = ''
+
+  for (let attempt = 1; attempt <= maxEmptyRetries + 1; attempt++) {
+    if (params.signal?.aborted) {
+      throw new DeepSeekApiError('ABORTED', '已停止生成')
+    }
+
+    const requestBody = {
+      model: params.model,
+      messages: params.messages,
+      stream: true,
+      thinking: { type: 'enabled' },
+      reasoning_effort: mapReasoningEffortToApi(params.reasoningEffort)
+    }
+
+    let response: Response
+    try {
+      response = await fetchFn(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${params.apiKey.trim()}`
+        },
+        body: JSON.stringify(requestBody),
+        signal: params.signal
+      })
+    } catch (err) {
+      if (params.signal?.aborted) {
+        throw new DeepSeekApiError('ABORTED', '已停止生成')
+      }
+      const message = err instanceof Error ? err.message : '网络请求失败'
+      throw new DeepSeekApiError('NETWORK_ERROR', `无法连接到 DeepSeek API：${message}`)
+    }
+
+    if (!response.ok) {
+      const rawBody = await response.text().catch(() => '')
+      throw classifyHttpError(response.status, rawBody)
+    }
+
+    if (!response.body) {
+      throw new DeepSeekApiError('EMPTY_BODY', '服务器未返回流式响应体。')
+    }
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder('utf-8')
+    let buffer = ''
+    let content = ''
+    let reasoning = ''
+
+    try {
+      while (true) {
+        if (params.signal?.aborted) {
+          await reader.cancel().catch(() => undefined)
+          throw new DeepSeekApiError('ABORTED', '已停止生成')
+        }
+        const { done, value } = await reader.read()
+        if (done) {
+          buffer += decoder.decode()
+          if (buffer.trim()) {
+            const flushed = parseSseBuffer(buffer + '\n\n')
+            for (const ev of flushed.events) {
+              const delta = ev.chunk?.choices?.[0]?.delta
+              if (delta?.reasoning_content) {
+                reasoning += delta.reasoning_content
+                params.onReasoningDelta?.(delta.reasoning_content)
+              }
+              if (delta?.content) {
+                content += delta.content
+                params.onContentDelta?.(delta.content)
+              }
+            }
+          }
+          break
+        }
+
+        buffer += decoder.decode(value, { stream: true })
+        const parsed = parseSseBuffer(buffer)
+        buffer = parsed.remainder
+
+        for (const ev of parsed.events) {
+          if (ev.done) continue
+          const delta = ev.chunk?.choices?.[0]?.delta
+          if (delta?.reasoning_content) {
+            reasoning += delta.reasoning_content
+            params.onReasoningDelta?.(delta.reasoning_content)
+          }
+          if (delta?.content) {
+            content += delta.content
+            params.onContentDelta?.(delta.content)
+          }
+        }
+      }
+    } finally {
+      reader.releaseLock()
+    }
+
+    lastReasoning = reasoning
+    if (content.trim().length > 0) {
+      return {
+        content,
+        reasoningContent: reasoning,
+        elapsedMs: Date.now() - startedAt,
+        attemptCount: attempt
+      }
+    }
+
+    if (attempt <= maxEmptyRetries) {
+      const delayMs = backoffSchedule[attempt - 1] ?? 1500
+      params.onStatus?.(`模型返回空内容，正在自动重试 (${attempt}/${maxEmptyRetries})...`)
+      await sleep(delayMs, params.signal)
+    }
+  }
+
+  throw new DeepSeekApiError(
+    'EMPTY_CONTENT',
+    `连续 ${maxEmptyRetries + 1} 次收到空内容响应，请稍后重试或切换模型/思考强度。${lastReasoning ? '（模型仅输出了思考过程）' : ''}`
+  )
+}
+
+export async function fetchDeepSeekBalance(
+  apiKey: string,
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<UserBalanceResponse> {
+  const checkedAt = Date.now()
+  if (!apiKey.trim()) {
+    return { ok: false, error: '尚未配置 API Key', checkedAt }
+  }
+  const url = `${normalizeBaseUrl(baseUrl)}/user/balance`
+  try {
+    const res = await fetchImpl(url, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey.trim()}`,
+        Accept: 'application/json'
+      }
+    })
+    if (!res.ok) {
+      const body = await res.text().catch(() => '')
+      const classified = classifyHttpError(res.status, body)
+      return { ok: false, error: classified.message, checkedAt }
+    }
+    const data = (await res.json()) as {
+      is_available?: boolean
+      balance_infos?: BalanceInfo[]
+    }
+    const infos = Array.isArray(data.balance_infos) ? data.balance_infos : []
+    const primaryCny = infos.find((item) => item.currency === 'CNY') || infos[0]
+    return {
+      ok: true,
+      isAvailable: Boolean(data.is_available),
+      balanceInfos: infos,
+      primaryCny,
+      checkedAt
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? `余额查询失败：${err.message}` : '余额查询失败',
+      checkedAt
+    }
+  }
+}
