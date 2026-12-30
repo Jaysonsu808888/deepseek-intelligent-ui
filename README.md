@@ -1,6 +1,6 @@
-# Deepseek Intelligent UI (V1.1.0)
+# Deepseek Intelligent UI (V1.2.0)
 
-> 一款对标 ChatGPT Intelligent UI 的 **Windows 原生桌面软件**：填入 DeepSeek API Key 即可开箱使用。回答不再是大段纯文字，而是根据问题现场生成的**自适应浅色 / 深色极简交互界面**（流程图、声明式电路图、双电路对比、参数滑杆、实时波形、对比表、独立公式与随堂自测）。
+> 一款对标 ChatGPT Intelligent UI 的 **Windows 原生桌面软件**：填入 DeepSeek API Key 即可开箱使用。回答不再是大段纯文字，而是根据问题现场生成的**自适应浅色 / 深色极简交互界面**（流程图、声明式电路图、**真实参考自动配图**、双电路对比、参数滑杆、实时波形、对比表、独立公式与随堂自测）。
 
 ![Deepseek Intelligent UI 首页](./docs/assets/00-home.png)
 
@@ -14,6 +14,11 @@
   - **双拓扑 / 方案对比** → 并排电路图（SVG/HTML 沙箱）+ 滑杆 + 实时读数 + 对比表
   - **纯概念 / 公式推导** → 精简 Markdown + 居中卡片化 KaTeX 公式，不硬凑滑杆
 - **四层双轨架构**：MDX-DIL v1 声明式输出 → 流式增量编译器（自动闭合、Zod Schema 校验、禁传像素坐标、1 轮自动修复、降级兜底）→ 白底黑字原生组件目录 + 沙箱 `HtmlView`/`SvgView` 逃生舱 → QuickJS WASM 离线沙箱与 `view_state` 追问回环。
+- **V1.2.0 自动配图与可靠性升级**
+  - **回答自动配图（`<SearchImage>`）**：模型仅输出搜图意图（永不编造 URL），后端走 **DeepSeek Search API (`text_to_image`) → Serper 降级链**，6 天本地 `app-cache://` 缩略图缓存、白底电路图画布、灯箱放大、`来源：站点名 ↗` 署名与零破图回退。
+  - **思考计时显示**：流式阶段实时显示 `正在深度思考 · X.Xs`，完成后固定显示 `已深度思考 X.Xs · 查看思考过程`。
+  - **深色模式高对比度与 SVG 幂等适配**：提亮文字与表格正文，亮度解析算法自动转换 `<svg fill="#111827">` 并以 `data-dark-adapted` 保证幂等。
+  - **公式与 SVG 完整性修复**：修复 JSX 属性吞反斜杠导致的 KaTeX 失效、兼容 `\[...\]`/`\(...\)` 与表格 `$|H|$`、流式骨架防半截 SVG，恢复 DeepSeek 思考模式官方默认 64K 输出预算。
 - **V1.1.0 体验与可靠性升级**
   - **ChatGPT 风格深色模式**：设置页支持 `浅色` / `深色` / `跟随系统` 三档即时切换并同步系统标题栏，每个沙箱卡片支持独立 `深底 / 浅底` 切换。
   - **图片与文档上传**：输入框 `+` 菜单、`Ctrl+V` 粘贴图片、拖拽上传；支持 `PNG/JPG/WebP/GIF` 多模态（`deepseek-v4-pro` 自动路由至 `deepseek-flash`）以及 `PDF`（`unpdf`）、`DOCX`（`mammoth`）、常见文本/代码本地解析。
@@ -46,6 +51,11 @@
 | ![ChatGPT 深色模式与双电路对比](./docs/assets/05-dark-mode.png) | ![一阶 RC 低通滤波器声明式电路图](./docs/assets/06-circuit-diagram.png) |
 | **`#212121 / #171717` 灰黑配色** + 每卡独立 `浅底/深底` 切换 | **5.5s 零报错直出**：`v_i` / `v_o` 标准内联下标，`R` / `C` 清晰无重叠 |
 
+| 7. V1.2.0 自动配图（`<SearchImage>` + 来源署名） | 8. V1.2.0 公式修复与深色高对比（第 13 题） |
+| --- | --- |
+| ![自动配图与来源署名](./docs/assets/07-auto-image-dark.png) | ![第 13 题三张公式卡修复效果](./docs/assets/08-problem13-formula-fix.png) |
+| **DeepSeek Search API 直出**：本地 `app-cache://` 缓存 + 灯箱预览 | **零反斜杠吞没**：`\dot A_u` / `\frac` / `\parallel` 完整还原 |
+
 ---
 
 ## 三、下载与安装（Windows x64）
@@ -54,12 +64,12 @@
 
 | 版本 | 安装包文件名 | 说明 |
 | --- | --- | --- |
-| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.1.0.exe` | 支持桌面/开始菜单快捷方式，**支持自动检查与更新** |
-| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.1.0.exe` | 免安装双击即用（不支持自动更新） |
+| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.2.0.exe` | 支持桌面/开始菜单快捷方式，**支持自动检查与更新** |
+| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.2.0.exe` | 免安装双击即用（不支持自动更新） |
 
 ### 首次运行遇到 Windows SmartScreen 提示怎么办？
 
-V1.1.0 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
+V1.2.0 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
 1. 点击弹窗中的 **「更多信息」**；
 2. 点击右下角 **「仍要运行」** 即可正常安装或启动。
 
@@ -134,7 +144,7 @@ pnpm run dist:win
 ## 七、相关文档
 
 - [用户使用手册 (`docs/USER_GUIDE.md`)](./docs/USER_GUIDE.md)
-- [V1.0.0 ~ V1.1.0 开发日志 (`docs/DEV_LOG.md`)](./docs/DEV_LOG.md)
+- [V1.0.0 ~ V1.2.0 开发日志 (`docs/DEV_LOG.md`)](./docs/DEV_LOG.md)
 - [变更记录 (`CHANGELOG.md`)](./CHANGELOG.md)
 - [反馈中转服务部署指南 (`relay/cloudflare-worker/README.md`)](./relay/cloudflare-worker/README.md)
 

@@ -9,7 +9,9 @@ import type {
   FeedbackDraft,
   FeedbackPreview,
   FeedbackSubmitResult,
+  ImageSearchResponse,
   PersistedState,
+  SerperKeyStatus,
   StreamChatEvent,
   StreamChatRequest,
   UpdateChannel,
@@ -28,6 +30,13 @@ export interface DeepSeekUIBridge {
   getApiKeyStatus: () => Promise<ApiKeyStatus>
   saveApiKey: (key: string) => Promise<ApiKeyStatus>
   clearApiKey: () => Promise<ApiKeyStatus>
+
+  getSerperKeyStatus: () => Promise<SerperKeyStatus>
+  saveSerperKey: (key: string) => Promise<SerperKeyStatus>
+  clearSerperKey: () => Promise<SerperKeyStatus>
+
+  searchImages: (query: string, oriQuestion?: string) => Promise<ImageSearchResponse>
+  clearImageCache: () => Promise<{ removed: number }>
 
   getBalance: (baseUrl?: string) => Promise<UserBalanceResponse>
   testConnection: (testKey?: string, baseUrl?: string) => Promise<UserBalanceResponse>
@@ -69,6 +78,13 @@ const bridge: DeepSeekUIBridge = {
   getApiKeyStatus: () => ipcRenderer.invoke('secret:get-status'),
   saveApiKey: (key) => ipcRenderer.invoke('secret:save-key', key),
   clearApiKey: () => ipcRenderer.invoke('secret:clear-key'),
+
+  getSerperKeyStatus: () => ipcRenderer.invoke('secret:get-serper-status'),
+  saveSerperKey: (key) => ipcRenderer.invoke('secret:save-serper-key', key),
+  clearSerperKey: () => ipcRenderer.invoke('secret:clear-serper-key'),
+
+  searchImages: (query, oriQuestion) => ipcRenderer.invoke('images:search', query, oriQuestion),
+  clearImageCache: () => ipcRenderer.invoke('images:clear-cache'),
 
   getBalance: (baseUrl) => ipcRenderer.invoke('deepseek:balance', baseUrl),
   testConnection: (testKey, baseUrl) => ipcRenderer.invoke('deepseek:test-connection', testKey, baseUrl),

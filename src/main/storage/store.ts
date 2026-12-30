@@ -13,7 +13,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   updateChannel: 'stable',
   telemetryEnabled: false,
   feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
-  theme: 'light'
+  theme: 'light',
+  imageSearchEnabled: true,
+  imageSearchProvider: 'auto'
 }
 
 function getStatePath(): string {

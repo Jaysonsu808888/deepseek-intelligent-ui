@@ -1,13 +1,14 @@
 import { app, safeStorage } from 'electron'
 import { existsSync, readFileSync, unlinkSync, writeFileSync, mkdirSync } from 'fs'
 import { dirname, join } from 'path'
-import type { ApiKeyStatus } from '@shared/types'
+import type { ApiKeyStatus, SerperKeyStatus } from '@shared/types'
 export { scrubSecrets } from '@shared/privacy'
 
 const SECRET_FILENAME = 'deepseek-secret.bin'
+const SERPER_SECRET_FILENAME = 'serper-secret.bin'
 
-function getSecretPath(): string {
-  return join(app.getPath('userData'), SECRET_FILENAME)
+function getSecretPath(filename = SECRET_FILENAME): string {
+  return join(app.getPath('userData'), filename)
 }
 
 export function maskApiKey(raw: string): string {
@@ -103,6 +104,77 @@ export function getApiKeyStatus(): ApiKeyStatus {
     configured: Boolean(key),
     masked: key ? maskApiKey(key) : '',
     source,
+    encryptionAvailable
+  }
+}
+
+export function readStoredSerperKey(): string {
+  try {
+    const filePath = getSecretPath(SERPER_SECRET_FILENAME)
+    if (!existsSync(filePath)) return ''
+    const raw = readFileSync(filePath, 'utf-8')
+    const payload = JSON.parse(raw) as StoredSecretPayload
+    if (!payload.data) return ''
+    if (payload.encrypted) {
+      if (!safeStorage.isEncryptionAvailable()) return ''
+      return safeStorage.decryptString(Buffer.from(payload.data, 'base64')).trim()
+    }
+    return Buffer.from(payload.data, 'base64').toString('utf-8').trim()
+  } catch {
+    return ''
+  }
+}
+
+export function getActiveSerperKey(): string {
+  const stored = readStoredSerperKey()
+  if (stored) return stored
+  return (process.env.SERPER_API_KEY || '').trim()
+}
+
+export function saveSerperKey(rawKey: string): SerperKeyStatus {
+  const trimmed = rawKey.trim()
+  if (!trimmed) {
+    return clearSerperKey()
+  }
+  const filePath = getSecretPath(SERPER_SECRET_FILENAME)
+  mkdirSync(dirname(filePath), { recursive: true })
+  const canEncrypt = safeStorage.isEncryptionAvailable()
+  const payload: StoredSecretPayload = canEncrypt
+    ? {
+        encrypted: true,
+        data: safeStorage.encryptString(trimmed).toString('base64')
+      }
+    : {
+        encrypted: false,
+        data: Buffer.from(trimmed, 'utf-8').toString('base64')
+      }
+  writeFileSync(filePath, JSON.stringify(payload), { encoding: 'utf-8', mode: 0o600 })
+  return getSerperKeyStatus()
+}
+
+export function clearSerperKey(): SerperKeyStatus {
+  try {
+    const filePath = getSecretPath(SERPER_SECRET_FILENAME)
+    if (existsSync(filePath)) {
+      unlinkSync(filePath)
+    }
+  } catch {
+    // Ignore missing/unlinked file
+  }
+  return getSerperKeyStatus()
+}
+
+export function getSerperKeyStatus(): SerperKeyStatus {
+  const key = getActiveSerperKey()
+  let encryptionAvailable = false
+  try {
+    encryptionAvailable = safeStorage.isEncryptionAvailable()
+  } catch {
+    encryptionAvailable = false
+  }
+  return {
+    configured: Boolean(key),
+    masked: key ? maskApiKey(key) : '',
     encryptionAvailable
   }
 }

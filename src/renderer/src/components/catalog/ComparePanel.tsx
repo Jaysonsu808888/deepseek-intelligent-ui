@@ -1,5 +1,6 @@
 import React from 'react'
 import katex from 'katex'
+import { normalizeLatex } from './RichBlocks'
 
 export interface CompareColumn {
   title: string
@@ -42,13 +43,13 @@ export const ComparePanel: React.FC<{
               )}
             </div>
             {col.summary && (
-              <p className="mt-2 text-[13px] leading-relaxed text-[var(--ink-secondary)]">{col.summary}</p>
+              <p className="mt-2 text-[13px] leading-relaxed text-[var(--ink-primary)]/85">{col.summary}</p>
             )}
             {col.formula && (
               <div
                 className="my-2 overflow-x-auto rounded-md bg-[var(--bg-subtle)] px-3 py-2 text-center text-[13px] text-[var(--ink-primary)]"
                 dangerouslySetInnerHTML={{
-                  __html: katex.renderToString(col.formula, {
+                  __html: katex.renderToString(normalizeLatex(col.formula), {
                     throwOnError: false,
                     displayMode: false
                   })
@@ -104,7 +105,7 @@ export const DataTable: React.FC<{
                 <td
                   key={cIdx}
                   className={`px-4 py-2.5 leading-relaxed ${
-                    cIdx === 0 ? 'font-medium text-[var(--ink-primary)]' : 'text-[var(--ink-secondary)]'
+                    cIdx === 0 ? 'font-medium text-[var(--ink-primary)]' : 'text-[var(--ink-primary)]/90'
                   }`}
                 >
                   {row[cIdx] !== undefined ? String(row[cIdx]) : '—'}

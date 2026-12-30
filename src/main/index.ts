@@ -1,5 +1,6 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } from 'electron'
 import { join } from 'path'
+import { pathToFileURL } from 'url'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'fs'
 import { APP_CONFIG, getGitHubReleasesUrl, getGitHubRepoUrl } from '@shared/appConfig'
 import type {
@@ -14,11 +15,16 @@ import type {
 } from '@shared/types'
 import {
   clearApiKey,
+  clearSerperKey,
   getActiveApiKey,
+  getActiveSerperKey,
   getApiKeyStatus,
+  getSerperKeyStatus,
   saveApiKey,
+  saveSerperKey,
   scrubSecrets
 } from './security/secretStore'
+import { clearImageCache, searchImagesForQuery } from './imageSearch/imageSearchService'
 import {
   getSettings,
   loadPersistedState,
@@ -43,8 +49,19 @@ import {
 import { initMainSentry } from './telemetry/sentry'
 import { parseFileBuffer, pickAttachmentsDialog } from './attachments/attachmentService'
 
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'app-cache',
+    privileges: { standard: true, secure: true, supportFetchAPI: true }
+  }
+])
+
 let mainWindow: BrowserWindow | null = null
 const activeStreams = new Map<string, AbortController>()
+
+function getImageCacheDir(): string {
+  return join(app.getPath('userData'), 'image-cache')
+}
 
 function sendStreamEvent(event: StreamChatEvent): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
@@ -53,12 +70,15 @@ function sendStreamEvent(event: StreamChatEvent): void {
 }
 
 function createWindow(): void {
+  const initialTheme = getSettings().theme || 'light'
+  const isInitialDark =
+    initialTheme === 'dark' || (initialTheme === 'system' && nativeTheme.shouldUseDarkColors)
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 880,
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: isInitialDark ? '#212121' : '#FFFFFF',
     title: APP_CONFIG.appName,
     icon: join(__dirname, '../../resources/icon.ico'),
     show: false,
@@ -145,6 +165,31 @@ function registerIpcHandlers(): void {
   ipcMain.handle('secret:get-status', () => getApiKeyStatus())
   ipcMain.handle('secret:save-key', (_event, key: string) => saveApiKey(key))
   ipcMain.handle('secret:clear-key', () => clearApiKey())
+
+  ipcMain.handle('secret:get-serper-status', () => getSerperKeyStatus())
+  ipcMain.handle('secret:save-serper-key', (_event, key: string) => saveSerperKey(key))
+  ipcMain.handle('secret:clear-serper-key', () => clearSerperKey())
+
+  ipcMain.handle(
+    'images:search',
+    async (_event, query: string, oriQuestion?: string) => {
+      const settings = getSettings()
+      const { key: deepSeekApiKey } = getActiveApiKey()
+      const serperApiKey = getActiveSerperKey()
+      return searchImagesForQuery({
+        query,
+        oriQuestion,
+        enabled: settings.imageSearchEnabled,
+        provider: settings.imageSearchProvider,
+        baseUrl: settings.baseUrl,
+        deepSeekApiKey,
+        serperApiKey,
+        cacheDir: getImageCacheDir()
+      })
+    }
+  )
+
+  ipcMain.handle('images:clear-cache', () => ({ removed: clearImageCache(getImageCacheDir()) }))
 
   ipcMain.handle('deepseek:balance', async (_event, overrideBaseUrl?: string) => {
     const { key } = getActiveApiKey()
@@ -332,6 +377,25 @@ function migrateLegacyUserData(): void {
 app.whenReady().then(() => {
   migrateLegacyUserData()
   nativeTheme.themeSource = getSettings().theme || 'light'
+  protocol.handle('app-cache', (request) => {
+    try {
+      const parsed = new URL(request.url)
+      if (parsed.hostname !== 'image') {
+        return new Response('Forbidden', { status: 403 })
+      }
+      const filename = parsed.pathname.replace(/^\/+/, '')
+      if (!/^[a-f0-9]{16,64}\.(png|jpe?g|webp|gif)$/i.test(filename)) {
+        return new Response('Invalid filename', { status: 400 })
+      }
+      const filePath = join(getImageCacheDir(), filename)
+      if (!existsSync(filePath)) {
+        return new Response('Not found', { status: 404 })
+      }
+      return net.fetch(pathToFileURL(filePath).toString())
+    } catch {
+      return new Response('Bad request', { status: 400 })
+    }
+  })
   app.setAccessibilitySupportEnabled(true)
   initMainSentry()
   registerIpcHandlers()

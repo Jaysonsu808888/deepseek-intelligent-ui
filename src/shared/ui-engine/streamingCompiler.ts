@@ -105,21 +105,36 @@ export function parseSafeLiteral(input: string): { ok: true; value: unknown } | 
         if (i >= len) throw new Error('Unterminated escape')
         const esc = s[i++]
         switch (esc) {
-          case 'n': out += '\n'; break
-          case 'r': out += '\r'; break
-          case 't': out += '\t'; break
+          case 'n':
+            out += i < len && /[A-Za-z]/.test(s[i]) ? '\\n' : '\n'
+            break
+          case 'r':
+            out += i < len && /[A-Za-z]/.test(s[i]) ? '\\r' : '\r'
+            break
+          case 't':
+            out += i < len && /[A-Za-z]/.test(s[i]) ? '\\t' : '\t'
+            break
+          case 'b':
+            out += i < len && /[A-Za-z]/.test(s[i]) ? '\\b' : '\b'
+            break
+          case 'f':
+            out += i < len && /[A-Za-z]/.test(s[i]) ? '\\f' : '\f'
+            break
           case '\\': out += '\\'; break
           case '"': out += '"'; break
           case "'": out += "'"; break
           case '`': out += '`'; break
           case 'u': {
             const hex = s.slice(i, i + 4)
-            if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new Error('Invalid unicode escape')
-            out += String.fromCharCode(parseInt(hex, 16))
-            i += 4
+            if (/^[0-9a-fA-F]{4}$/.test(hex)) {
+              out += String.fromCharCode(parseInt(hex, 16))
+              i += 4
+            } else {
+              out += '\\u'
+            }
             break
           }
-          default: out += esc
+          default: out += `\\${esc}`
         }
       } else if (ch === quote) {
         return out
@@ -498,12 +513,28 @@ function parseJsxAttributes(
     const ch = attrText[i]
     if (ch === '"' || ch === "'") {
       const q = ch
+      const isLatexProp = propName === 'latex' || propName === 'formula'
       i++
       let val = ''
       while (i < len) {
         if (attrText[i] === '\\' && i + 1 < len) {
           const esc = attrText[i + 1]
-          val += esc === 'n' ? '\n' : esc === 't' ? '\t' : esc
+          if (esc === q) {
+            val += q
+          } else if (esc === '\\') {
+            if (isLatexProp) {
+              const next2 = attrText[i + 2]
+              val += next2 && /[A-Za-z]/.test(next2) ? '\\' : '\\\\'
+            } else {
+              val += '\\'
+            }
+          } else if (!isLatexProp && esc === 'n' && !(i + 2 < len && /[A-Za-z]/.test(attrText[i + 2]))) {
+            val += '\n'
+          } else if (!isLatexProp && esc === 't' && !(i + 2 < len && /[A-Za-z]/.test(attrText[i + 2]))) {
+            val += '\t'
+          } else {
+            val += `\\${esc}`
+          }
           i += 2
         } else if (attrText[i] === q) {
           i++
@@ -581,6 +612,17 @@ function stripForbiddenProps(
     cleaned[k] = v
   }
   return cleaned
+}
+
+function isEscapeHatchTruncated(
+  code: string,
+  autoClosed: boolean
+): boolean {
+  if (autoClosed) return true
+  const trimmed = code.trim()
+  if (/<svg\b/i.test(trimmed) && !/<\/svg>/i.test(trimmed)) return true
+  if (/<[A-Za-z][^>]*$/.test(trimmed)) return true
+  return false
 }
 
 function buildFallbackMarkdown(nodes: AstNode[], rawFallback: string): string {
@@ -743,6 +785,15 @@ export function compileMdxDil(rawSource: string, options: CompileOptions = {}): 
                 message: '<HtmlView> 缺少 HTML 内容'
               })
             } else {
+              if (!isStreaming && isEscapeHatchTruncated(htmlCode, autoClosed)) {
+                hasBlockingErrors = true
+                diagnostics.push({
+                  code: 'PARSE_ERROR',
+                  severity: 'error',
+                  component: 'HtmlView',
+                  message: '<HtmlView> 内嵌 HTML/SVG 未完整闭合（疑似被截断），触发自动修复'
+                })
+              }
               usedComponents.add('HtmlView')
               result.push({
                 kind: 'html-sandbox',
@@ -770,6 +821,15 @@ export function compileMdxDil(rawSource: string, options: CompileOptions = {}): 
                 message: '<SvgView> 缺少 SVG 内容'
               })
             } else {
+              if (!isStreaming && isEscapeHatchTruncated(svgCode, autoClosed)) {
+                hasBlockingErrors = true
+                diagnostics.push({
+                  code: 'PARSE_ERROR',
+                  severity: 'error',
+                  component: 'SvgView',
+                  message: '<SvgView> 内嵌 SVG 未完整闭合（疑似被截断），触发自动修复'
+                })
+              }
               usedComponents.add('SvgView')
               result.push({
                 kind: 'svg-sandbox',

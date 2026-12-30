@@ -36,6 +36,7 @@ import type {
   Conversation,
   ModelId,
   ReasoningEffortUI,
+  SerperKeyStatus,
   StreamChatEvent,
   UpdateState,
   UserBalanceResponse,
@@ -61,7 +62,9 @@ const DEFAULT_SETTINGS: AppSettings = {
   updateChannel: 'stable',
   telemetryEnabled: false,
   feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
-  theme: 'light'
+  theme: 'light',
+  imageSearchEnabled: true,
+  imageSearchProvider: 'auto'
 }
 
 interface ActiveStreamMeta {
@@ -70,6 +73,8 @@ interface ActiveStreamMeta {
   isRepair: boolean
   rawContent: string
   rawReasoning: string
+  thinkingStartedAt?: number
+  thinkingMs?: number
 }
 
 function formatBytes(bytes: number): string {
@@ -127,6 +132,11 @@ export default function App() {
     configured: false,
     masked: '',
     source: 'none',
+    encryptionAvailable: true
+  })
+  const [serperKeyStatus, setSerperKeyStatus] = useState<SerperKeyStatus>({
+    configured: false,
+    masked: '',
     encryptionAvailable: true
   })
   const [runtimeInfo, setRuntimeInfo] = useState<AppRuntimeInfo | null>(null)
@@ -294,17 +304,35 @@ export default function App() {
   useEffect(() => {
     let mounted = true
     void (async () => {
-      const [persisted, kStatus, rInfo, uState] = await Promise.all([
+      const [persisted, kStatus, sStatus, rInfo, uState] = await Promise.all([
         window.deepseekUI.loadState(),
         window.deepseekUI.getApiKeyStatus(),
+        window.deepseekUI.getSerperKeyStatus(),
         window.deepseekUI.getRuntimeInfo(),
         window.deepseekUI.getUpdateState()
       ])
       if (!mounted) return
       setSettings({ ...DEFAULT_SETTINGS, ...persisted.settings })
-      setConversations(persisted.conversations)
+      const normalizedConvs = persisted.conversations.map((conv) => ({
+        ...conv,
+        messages: conv.messages.map((m) =>
+          m.role === 'assistant' &&
+          (m.status === 'streaming' || m.status === 'retrying' || m.status === 'repairing')
+            ? {
+                ...m,
+                status: 'aborted' as const,
+                statusNote: undefined,
+                thinkingMs:
+                  m.thinkingMs ??
+                  (m.thinkingStartedAt ? Math.max(0, Date.now() - m.thinkingStartedAt) : undefined)
+              }
+            : m
+        )
+      }))
+      setConversations(normalizedConvs)
       setActiveConvId(persisted.activeConversationId)
       setKeyStatus(kStatus)
+      setSerperKeyStatus(sStatus)
       setRuntimeInfo(rInfo)
       setUpdateState(uState)
       initRendererSentry(persisted.settings.telemetryEnabled)
@@ -339,10 +367,15 @@ export default function App() {
       }
 
       if (ev.type === 'reasoning') {
+        const ts = Date.now()
+        if (!meta.isRepair && !meta.thinkingStartedAt) {
+          meta.thinkingStartedAt = ts
+        }
         meta.rawReasoning += ev.delta
         mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
           ...m,
-          reasoningContent: meta.rawReasoning
+          reasoningContent: meta.rawReasoning,
+          thinkingStartedAt: m.thinkingStartedAt ?? meta.thinkingStartedAt
         }))
         return
       }
@@ -350,9 +383,13 @@ export default function App() {
       if (ev.type === 'content') {
         meta.rawContent += ev.delta
         if (!meta.isRepair) {
+          if (meta.thinkingStartedAt && meta.thinkingMs === undefined) {
+            meta.thinkingMs = Math.max(0, Date.now() - meta.thinkingStartedAt)
+          }
           mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
             ...m,
             content: meta.rawContent,
+            thinkingMs: m.thinkingMs ?? meta.thinkingMs,
             status: 'streaming',
             statusNote: undefined
           }))
@@ -399,6 +436,9 @@ export default function App() {
           ...m,
           status: ev.code === 'ABORTED' ? 'aborted' : 'error',
           statusNote: undefined,
+          thinkingMs:
+            m.thinkingMs ??
+            (meta.thinkingStartedAt ? Math.max(0, Date.now() - meta.thinkingStartedAt) : undefined),
           errorMessage: ev.code === 'ABORTED' ? undefined : ev.message
         }))
         return
@@ -407,6 +447,10 @@ export default function App() {
       if (ev.type === 'done') {
         streamMetaRef.current.delete(ev.requestId)
         setStreamingReqId((curr) => (curr === ev.requestId ? null : curr))
+
+        if (!meta.isRepair && meta.thinkingStartedAt && meta.thinkingMs === undefined) {
+          meta.thinkingMs = Math.max(0, Date.now() - meta.thinkingStartedAt)
+        }
 
         const compiled = compileMdxDil(meta.rawContent, { isStreaming: false })
 
@@ -452,6 +496,7 @@ export default function App() {
           content: meta.rawContent,
           reasoningContent: meta.rawReasoning || m.reasoningContent,
           elapsedMs: ev.elapsedMs,
+          thinkingMs: m.thinkingMs ?? meta.thinkingMs,
           status: 'done',
           statusNote: undefined,
           diagnostics: compiled.diagnostics
@@ -818,6 +863,9 @@ export default function App() {
       content: '',
       reasoningContent: '',
       elapsedMs: undefined,
+      thinkingStartedAt: undefined,
+      thinkingMs: undefined,
+      createdAt: Date.now(),
       diagnostics: undefined,
       degraded: false,
       repaired: false,
@@ -1281,16 +1329,29 @@ export default function App() {
             </div>
           ) : (
             <div className="mx-auto max-w-[820px] space-y-6 pb-8">
-              {activeConversation.messages.map((msg) => (
-                <MessageTurn
-                  key={msg.id}
-                  message={msg}
-                  isDark={isDark}
-                  onStateSnapshotChange={handleStateSnapshotChange}
-                  onRegenerate={handleRegenerate}
-                  onToast={showToast}
-                />
-              ))}
+              {activeConversation.messages.map((msg, msgIdx) => {
+                let oriQuestion: string | undefined
+                if (msg.role === 'assistant') {
+                  for (let k = msgIdx - 1; k >= 0; k--) {
+                    if (activeConversation.messages[k].role === 'user') {
+                      oriQuestion = activeConversation.messages[k].content
+                      break
+                    }
+                  }
+                }
+                return (
+                  <MessageTurn
+                    key={msg.id}
+                    message={msg}
+                    isDark={isDark}
+                    oriQuestion={oriQuestion}
+                    imageSearchEnabled={settings.imageSearchEnabled}
+                    onStateSnapshotChange={handleStateSnapshotChange}
+                    onRegenerate={handleRegenerate}
+                    onToast={showToast}
+                  />
+                )
+              })}
               <div ref={scrollEndRef} />
             </div>
           )}
@@ -1448,11 +1509,13 @@ export default function App() {
         open={settingsOpen}
         settings={settings}
         keyStatus={keyStatus}
+        serperKeyStatus={serperKeyStatus}
         runtimeInfo={runtimeInfo}
         balance={balance}
         onClose={() => setSettingsOpen(false)}
         onSaveSettings={handleSaveSettings}
         onKeyChanged={setKeyStatus}
+        onSerperKeyChanged={setSerperKeyStatus}
         onRefreshBalance={refreshBalance}
         onCheckUpdates={handleCheckUpdates}
         onToast={showToast}

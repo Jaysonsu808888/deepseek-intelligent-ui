@@ -2,6 +2,7 @@ export type ModelId = 'deepseek-flash' | 'deepseek-v4-pro'
 export type ReasoningEffortUI = 'low' | 'medium' | 'high' | 'extra'
 export type UpdateChannel = 'stable' | 'beta'
 export type ThemeMode = 'light' | 'dark' | 'system'
+export type ImageSearchProvider = 'auto' | 'deepseek' | 'serper'
 export type MessageViewMode = 'interactive' | 'source' | 'diagnostics'
 
 export type DiagnosticSeverity = 'info' | 'warning' | 'error'
@@ -56,6 +57,8 @@ export interface ChatMessage {
   effectiveModel?: ModelId
   reasoningEffort?: ReasoningEffortUI
   elapsedMs?: number
+  thinkingStartedAt?: number
+  thinkingMs?: number
   status?: 'streaming' | 'retrying' | 'repairing' | 'done' | 'error' | 'aborted'
   statusNote?: string
   errorMessage?: string
@@ -85,6 +88,8 @@ export interface AppSettings {
   telemetryEnabled: boolean
   feedbackRelayUrl: string
   theme: ThemeMode
+  imageSearchEnabled: boolean
+  imageSearchProvider: ImageSearchProvider
 }
 
 export interface ApiKeyStatus {
@@ -92,6 +97,36 @@ export interface ApiKeyStatus {
   masked: string
   source: 'stored' | 'env' | 'none'
   encryptionAvailable: boolean
+}
+
+export interface SerperKeyStatus {
+  configured: boolean
+  masked: string
+  encryptionAvailable: boolean
+}
+
+export interface ImageSearchCandidate {
+  id: string
+  cachedUrl?: string
+  proxyUrl?: string
+  originUrl?: string
+  title: string
+  alt?: string
+  siteName: string
+  pageUrl: string
+  width?: number
+  height?: number
+  rerankScore?: number
+  provider: 'deepseek' | 'serper'
+}
+
+export interface ImageSearchResponse {
+  ok: boolean
+  query: string
+  providerUsed?: 'deepseek' | 'serper' | 'cache'
+  candidates: ImageSearchCandidate[]
+  disabled?: boolean
+  error?: string
 }
 
 export interface BalanceInfo {

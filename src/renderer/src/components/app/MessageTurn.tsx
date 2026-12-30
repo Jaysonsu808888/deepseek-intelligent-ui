@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   Brain,
@@ -26,6 +26,8 @@ interface MessageTurnProps {
   message: ChatMessage
   isLatestInteractive?: boolean
   isDark?: boolean
+  oriQuestion?: string
+  imageSearchEnabled?: boolean
   onStateSnapshotChange?: (messageId: string, snapshot: ViewStateSnapshot) => void
   onRegenerate?: (messageId: string) => void
   onToast?: (msg: string) => void
@@ -40,6 +42,8 @@ function formatBytes(bytes: number): string {
 export const MessageTurn: React.FC<MessageTurnProps> = ({
   message,
   isDark = false,
+  oriQuestion,
+  imageSearchEnabled = true,
   onStateSnapshotChange,
   onRegenerate,
   onToast
@@ -48,12 +52,26 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
   const [thinkingOpen, setThinkingOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [previewImage, setPreviewImage] = useState<{ name: string; dataUrl: string } | null>(null)
+  const [nowTick, setNowTick] = useState(() => Date.now())
   const cardRef = useRef<HTMLDivElement | null>(null)
 
   const isStreaming =
     message.status === 'streaming' ||
     message.status === 'retrying' ||
     message.status === 'repairing'
+
+  useEffect(() => {
+    if (!isStreaming) return
+    const timer = setInterval(() => setNowTick(Date.now()), 100)
+    return () => clearInterval(timer)
+  }, [isStreaming])
+
+  const liveThinkingMs =
+    message.thinkingMs ??
+    (message.thinkingStartedAt ? Math.max(0, nowTick - message.thinkingStartedAt) : 0)
+  const liveTotalMs = isStreaming
+    ? Math.max(0, nowTick - message.createdAt)
+    : (message.elapsedMs ?? 0)
 
   const compiled = useMemo(
     () => compileMdxDil(message.content, { isStreaming }),
@@ -257,10 +275,14 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             </span>
           )}
           {isStreaming && (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-bubble)] px-2 py-0.5 text-[10.5px] text-[var(--ink-primary)]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-bubble)] px-2 py-0.5 text-[10.5px] text-[var(--ink-primary)] tabular-nums">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent-bg)]" />
               {message.statusNote ||
-                (message.status === 'repairing' ? '校验失败，正在自修复...' : '生成中...')}
+                (message.status === 'repairing'
+                  ? '校验失败，正在自修复...'
+                  : message.reasoningContent && !message.content
+                    ? `深度思考中 · ${(liveThinkingMs / 1000).toFixed(1)}s`
+                    : `生成中 · ${(liveTotalMs / 1000).toFixed(1)}s`)}
             </span>
           )}
           {!isStreaming && message.elapsedMs ? (
@@ -339,9 +361,13 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             onClick={() => setThinkingOpen((v) => !v)}
             className="flex w-full items-center justify-between px-3.5 py-2 text-[12px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
           >
-            <span className="inline-flex items-center gap-1.5">
-              <Brain className="h-3.5 w-3.5" />
-              {isStreaming && !message.content ? '正在深度思考...' : '查看思考过程'}
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              <Brain className={`h-3.5 w-3.5 ${isStreaming && !message.content ? 'animate-pulse' : ''}`} />
+              {isStreaming && !message.content
+                ? `正在深度思考 · ${(liveThinkingMs / 1000).toFixed(1)}s`
+                : message.thinkingMs
+                  ? `已深度思考 ${(message.thinkingMs / 1000).toFixed(1)}s · 查看思考过程`
+                  : '查看思考过程'}
             </span>
             {thinkingOpen ? (
               <ChevronDown className="h-3.5 w-3.5" />
@@ -386,6 +412,9 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
                 state={state}
                 computed={computed}
                 isDark={isDark}
+                isStreaming={isStreaming}
+                oriQuestion={oriQuestion}
+                imageSearchEnabled={imageSearchEnabled}
                 onSetState={setValue}
               />
             ) : isStreaming ? (

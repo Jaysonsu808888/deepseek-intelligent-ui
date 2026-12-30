@@ -6,7 +6,24 @@ import rehypeKatex from 'rehype-katex'
 import katex from 'katex'
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react'
 
-function normalizeDisplayMath(markdown: string): string {
+export function normalizeLatex(raw: string): string {
+  let s = (raw || '').trim()
+  if (s.startsWith('$$') && s.endsWith('$$') && s.length > 4) {
+    s = s.slice(2, -2).trim()
+  } else if (s.startsWith('\\[') && s.endsWith('\\]') && s.length > 4) {
+    s = s.slice(2, -2).trim()
+  } else if (s.startsWith('\\(') && s.endsWith('\\)') && s.length > 4) {
+    s = s.slice(2, -2).trim()
+  } else if (s.startsWith('$') && s.endsWith('$') && s.length > 2 && !s.slice(1, -1).includes('$')) {
+    s = s.slice(1, -1).trim()
+  }
+  // Collapse accidental double-escaped LaTeX command prefixes (e.g. \\frac -> \frac)
+  // while leaving row breaks like `\\ ` or `\\\n` intact.
+  s = s.replace(/\\\\([A-Za-z]+)/g, '\\$1')
+  return s
+}
+
+export function normalizeDisplayMath(markdown: string): string {
   const lines = markdown.split(/\r?\n/)
   let inFence = false
   return lines
@@ -16,11 +33,38 @@ function normalizeDisplayMath(markdown: string): string {
         inFence = !inFence
         return line
       }
-      if (!inFence && trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length > 4) {
+      if (inFence) return line
+      if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length > 4) {
         const inner = trimmed.slice(2, -2).trim()
         return `\n$$\n${inner}\n$$\n`
       }
-      return line
+      if (trimmed.endsWith('$$') && trimmed.length > 2 && !trimmed.startsWith('$$')) {
+        const pos = line.lastIndexOf('$$')
+        return `${line.slice(0, pos).trimEnd()}\n$$\n`
+      }
+      if (trimmed.startsWith('$$') && trimmed.length > 2 && !trimmed.endsWith('$$')) {
+        return `$$\n${trimmed.slice(2).trimStart()}`
+      }
+      // Protect inline backtick code spans while converting \[...\] and \(...\)
+      const segments = line.split(/(`[^`]*`)/g)
+      return segments
+        .map((seg, idx) => {
+          if (idx % 2 === 1) return seg
+          const displayConverted = seg.replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner: string) => {
+            return `\n$$\n${inner.trim()}\n$$\n`
+          })
+          let normalizedSeg = displayConverted.replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner: string) => {
+            return `$${inner.trim()}$`
+          })
+          // Prevent raw `|` inside inline math `$...$` from breaking GFM table columns
+          if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+            normalizedSeg = normalizedSeg.replace(/\$([^$]+)\$/g, (_m, inner: string) => {
+              return `$${inner.replace(/\|/g, '\\vert ')}$`
+            })
+          }
+          return normalizedSeg
+        })
+        .join('')
     })
     .join('\n')
 }
@@ -43,7 +87,7 @@ export const MarkdownBlock: React.FC<{ text: string }> = ({ text }) => (
           <th className="whitespace-nowrap px-3.5 py-2 font-semibold text-[var(--ink-primary)]">{children}</th>
         ),
         td: ({ children }) => (
-          <td className="border-t border-[var(--border-hairline)] px-3.5 py-2 text-[var(--ink-secondary)]">{children}</td>
+          <td className="border-t border-[var(--border-hairline)] px-3.5 py-2 text-[var(--ink-primary)]/90">{children}</td>
         ),
         pre: ({ children }) => (
           <pre className="my-3 overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-3.5 text-[12.5px] leading-relaxed text-[var(--ink-primary)]">
@@ -77,13 +121,13 @@ export const FormulaBlock: React.FC<{
   latex: string
   note?: string
 }> = ({ title, latex, note }) => {
-  const html = katex.renderToString(latex, {
+  const html = katex.renderToString(normalizeLatex(latex), {
     displayMode: true,
     throwOnError: false
   })
   return (
     <div className="my-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-3 text-[var(--ink-primary)]">
-      {title && <div className="mb-1.5 text-[12px] font-medium text-[var(--ink-secondary)]">{title}</div>}
+      {title && <div className="mb-1.5 text-[12px] font-medium text-[var(--ink-primary)]/85">{title}</div>}
       <div className="overflow-x-auto py-1 text-center" dangerouslySetInnerHTML={{ __html: html }} />
       {note && <div className="mt-1.5 text-[12px] text-[var(--ink-secondary)]">{note}</div>}
     </div>

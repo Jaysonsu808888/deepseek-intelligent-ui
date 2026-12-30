@@ -34,11 +34,11 @@ html.dark {
   --bg-subtle: #2a2a2a;
   --bg-hover: #2f2f2f;
   --bg-elevated: #2a2a2a;
-  --ink-primary: #ececec;
-  --ink-secondary: #9b9b9b;
-  --border-hairline: #383838;
-  --border-strong: #4a4a4a;
-  --accent-bg: #ececec;
+  --ink-primary: #f3f4f6;
+  --ink-secondary: #b8bdc6;
+  --border-hairline: #3a3a3a;
+  --border-strong: #525252;
+  --accent-bg: #f3f4f6;
   --accent-fg: #111827;
   --accent-blue: #60a5fa;
   --grid-line: #2f2f2f;

@@ -199,6 +199,16 @@ export const SvgViewPropsSchema = z.object({
   svg: z.string().optional()
 })
 
+/**
+ * SearchImage: model outputs ONLY query intent (never a URL).
+ * Real image URLs, thumbnails, and source links are resolved by the main process.
+ */
+export const SearchImagePropsSchema = z.object({
+  query: z.string().min(1),
+  caption: z.string().optional(),
+  alt: z.string().optional()
+})
+
 export const CircuitElementSchema = z.object({
   kind: z.enum([
     'resistor',
@@ -245,6 +255,7 @@ export const COMPONENT_SCHEMAS = {
   Tabs: TabsPropsSchema,
   Stack: StackPropsSchema,
   Grid: GridPropsSchema,
+  SearchImage: SearchImagePropsSchema,
   HtmlView: HtmlViewPropsSchema,
   SvgView: SvgViewPropsSchema
 } as const
@@ -266,7 +277,8 @@ export const SELF_CLOSING_OR_LEAF_COMPONENTS = new Set<string>([
   'WaveformChart',
   'FormulaBlock',
   'Quiz',
-  'Tabs'
+  'Tabs',
+  'SearchImage'
 ])
 
 export function isKnownComponent(name: string): name is ComponentName {

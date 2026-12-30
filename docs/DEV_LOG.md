@@ -139,3 +139,38 @@
 - `pnpm run test`：**6 个测试套件、27 条用例全部通过**（含新增 `tests/v11Features.test.ts` 10 条）。
 - `pnpm run build`：通过（`main` / `preload` / `renderer` 全部正常打包）。
 - 实机 GUI 验证通过：深色首页、深色双电路与对比表、每卡独立 `浅底 / 深底` 切换、`+` 上传菜单、侧边栏双击行内重命名及恢复、回答结束提示栏、真实 DeepSeek `<CircuitDiagram>` 5.5s 零错位直出。
+
+
+---
+
+## 八、V1.2.0 迭代开发日志（2026-12-30）
+
+### 1. 迭代来源（V1.1.0 审核反馈与 `antigravity-auto-image-prompt.md`）
+1. 按规范接入「回答自动配图」功能（`<SearchImage>` + DeepSeek Search API `text_to_image` → Serper 降级链 + 缓存 + 灯箱 + 来源署名）。
+2. 深色模式下部分文字（旧 SVG 深色继承字、表格正文）对比度不足，难以辨认。
+3. 模型思考时增加实时思考耗时显示，完成后保留耗时。
+4. 新对话中 `<FormulaBlock>` 出现 `dotAu = fracdotUodotUi` 等公式乱码。
+5. 新对话中偶发 SVG 截断不完整。
+6. 使用用户提供的第 13 题电路照片进行端到端测试。
+
+### 2. 根因定位与核心修复
+- **公式乱码根因**：`streamingCompiler.ts` 的 `parseJsxAttributes` 与 `parseSafeLiteral` 将双引号属性里的 `\dot`、`\frac`、`\beta`、`\parallel`、`\quad`、`\text` 当作普通 JS 转义剥掉了反斜杠。修复后完整保留 LaTeX 命令反斜杠，仅对 `\\frac` 这类误双转义做折叠（保留矩阵换行 `\\ `）；同时在 `RichBlocks.tsx` 中兼容 `\[...\]`、`\(...\)`、未换行的多行 `$$` 以及 GFM 表格行内 `$|H|$` 竖线转义。
+- **深色文字偏暗根因（连抓 3 层 Bug）**：
+  1. 原 `SandboxView.tsx` 未覆盖 `<svg fill="#111827">` 根继承色与暗灰字，且 `DataTable`/Markdown `<td>` 使用了次级灰字。升级为感知亮度解析 + `#f3f4f6` / `#b8bdc6` 高对比变量。
+  2. 实机回归 `推挽 vs 开漏` 时发现模板字符串中 `parseRgb` 的正则未双转义（`/^rgba?\(\s*.../`），导致内联脚本直接抛 `SyntaxError`。双转义后增加 `new Function()` 语法校验单测锁定。
+  3. 紧接着发现 `adaptHardcodedColorsForDark` 在 `load / 60ms / 200ms / 500ms` 多次调用时缺乏幂等锁，把刚改暗的 `#212121` 矩形反复反转成灰白。加入 `data-dark-adapted="1"` 锁后彻底稳定。
+- **半截 SVG 与空正文根因**：
+  - 流式未闭合沙箱改用骨架占位避免反复重载 iframe；结束仍未闭合时标为阻断错误触发自动修复，并用 `repairIncompleteSvgMarkup()` 兜底补全 `</svg>`。
+  - **重大实测发现**：V1.2 初版曾显式传入 `max_tokens: 8192`，但 DeepSeek 官方文档明确思考模式**不传 `max_tokens` 时默认给足 `64K`（`max` 档 `128K`）**！显式设 8K 反而让复杂图片题在思考阶段就耗尽预算导致空正文重试。移除该字段后恢复默认 64K 预算。
+- **自动配图后端（`src/main/imageSearch/imageSearchService.ts`）**：
+  - `POST /v1/tools/search`（`type: "text_to_image"`）→ Serper 降级链，`<400px`/`.svg`/头像过滤，中文技术站加权，6 天本地缩略图缓存 + `app-cache://` 自定义安全协议（绝不存 Base64 进 `state.json`）。
+- **重启异常状态收口**：`App.tsx` 加载历史会话时，自动将因强退残留的 `streaming`/`retrying`/`repairing` 状态收口为 `aborted`，避免死读秒。
+
+### 3. V1.2.0 验证基线
+- `pnpm run typecheck`：双端 0 报错。
+- `pnpm run test`：**7 个测试套件、42 条用例全部通过**（含新增 `tests/v12Features.test.ts` 15 条）。
+- 实机验证通过：
+  - `RC 低通` 旧 `<svg>` 全白提亮且 `v_i`/`v_o` 零重叠；`推挽 vs 开漏` 幂等锁正常。
+  - `解决这道题` 三张 `<FormulaBlock>`（`A_u`、`R_i`、`R_o`）完美恢复标准 KaTeX。
+  - 真实 DeepSeek `电流并联负反馈和电压并联负反馈`（`deepseek-flash` + `High`）：实时思考计时（`深度思考中 · 31.4s` → `已深度思考 54.0s`），首次直连命中 **DeepSeek Search API `text_to_image`**（`rerankScore: 3`，含 CSDN 博客来源，6 张 `.webp` 本地缓存），界面渲染双真实电路图 + 图注 + `来源：CatalyzeX ↗` / `randomelectronicdreams.com ↗` + 灯箱放大预览。
+  - 设置页「回答自动配图」面板、剪贴板 `Ctrl+V` 粘贴第 13 题原图预览均实机确认。

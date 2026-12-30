@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   CheckCircle2,
+  Image as ImageIcon,
   KeyRound,
   Loader2,
   Monitor,
@@ -15,6 +16,8 @@ import type {
   ApiKeyStatus,
   AppRuntimeInfo,
   AppSettings,
+  ImageSearchProvider,
+  SerperKeyStatus,
   ThemeMode,
   UpdateChannel,
   UserBalanceResponse
@@ -24,11 +27,13 @@ interface SettingsModalProps {
   open: boolean
   settings: AppSettings
   keyStatus: ApiKeyStatus
+  serperKeyStatus: SerperKeyStatus
   runtimeInfo: AppRuntimeInfo | null
   balance: UserBalanceResponse | null
   onClose: () => void
   onSaveSettings: (patch: Partial<AppSettings>) => Promise<void>
   onKeyChanged: (status: ApiKeyStatus) => void
+  onSerperKeyChanged: (status: SerperKeyStatus) => void
   onRefreshBalance: () => Promise<void>
   onCheckUpdates: () => Promise<void>
   onToast: (msg: string) => void
@@ -38,20 +43,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   settings,
   keyStatus,
+  serperKeyStatus,
   runtimeInfo,
   balance,
   onClose,
   onSaveSettings,
   onKeyChanged,
+  onSerperKeyChanged,
   onRefreshBalance,
   onCheckUpdates,
   onToast
 }) => {
   const [apiKeyInput, setApiKeyInput] = useState('')
+  const [serperKeyInput, setSerperKeyInput] = useState('')
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl)
   const [relayUrl, setRelayUrl] = useState(settings.feedbackRelayUrl)
   const [updateChannel, setUpdateChannel] = useState<UpdateChannel>(settings.updateChannel)
   const [theme, setTheme] = useState<ThemeMode>(settings.theme || 'light')
+  const [imageSearchEnabled, setImageSearchEnabled] = useState<boolean>(
+    settings.imageSearchEnabled ?? true
+  )
+  const [imageSearchProvider, setImageSearchProvider] = useState<ImageSearchProvider>(
+    settings.imageSearchProvider || 'auto'
+  )
   const [telemetryEnabled, setTelemetryEnabled] = useState(settings.telemetryEnabled)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null)
@@ -63,8 +77,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setRelayUrl(settings.feedbackRelayUrl)
       setUpdateChannel(settings.updateChannel)
       setTheme(settings.theme || 'light')
+      setImageSearchEnabled(settings.imageSearchEnabled ?? true)
+      setImageSearchProvider(settings.imageSearchProvider || 'auto')
       setTelemetryEnabled(settings.telemetryEnabled)
       setApiKeyInput('')
+      setSerperKeyInput('')
       setTestResult(null)
     }
   }, [open, settings])
@@ -107,6 +124,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     await onSaveSettings({ theme: nextTheme })
   }
 
+  const handleSaveSerperKey = async () => {
+    if (!serperKeyInput.trim()) return
+    const next = await window.deepseekUI.saveSerperKey(serperKeyInput.trim())
+    onSerperKeyChanged(next)
+    setSerperKeyInput('')
+    onToast(`Serper Key 已本机加密保存（${next.masked}）`)
+  }
+
+  const handleClearSerperKey = async () => {
+    const next = await window.deepseekUI.clearSerperKey()
+    onSerperKeyChanged(next)
+    onToast('已清除 Serper Key')
+  }
+
+  const handleClearImageCache = async () => {
+    const res = await window.deepseekUI.clearImageCache()
+    onToast(`已清理 ${res.removed} 个配图缓存文件`)
+  }
+
   const handleSaveAll = async () => {
     setSaving(true)
     try {
@@ -115,11 +151,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         onKeyChanged(nextKey)
         setApiKeyInput('')
       }
+      if (serperKeyInput.trim()) {
+        const nextSerper = await window.deepseekUI.saveSerperKey(serperKeyInput.trim())
+        onSerperKeyChanged(nextSerper)
+        setSerperKeyInput('')
+      }
       await onSaveSettings({
         baseUrl: baseUrl.trim() || 'https://api.deepseek.com',
         feedbackRelayUrl: relayUrl.trim(),
         updateChannel,
         theme,
+        imageSearchEnabled,
+        imageSearchProvider,
         telemetryEnabled
       })
       onToast('设置已保存')
@@ -288,12 +331,102 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <hr className="border-[var(--border-hairline)]" />
 
+          {/* Auto Image Search */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+                <ImageIcon className="h-4 w-4" />
+                回答自动配图
+              </div>
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-[var(--ink-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={imageSearchEnabled}
+                  onChange={(e) => setImageSearchEnabled(e.target.checked)}
+                  className="h-4 w-4 rounded accent-[var(--ink-primary)]"
+                />
+                <span>{imageSearchEnabled ? '已开启' : '已关闭'}</span>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1">
+              {(
+                [
+                  ['auto', '自动（优先 DeepSeek）'],
+                  ['deepseek', '仅 DeepSeek Search'],
+                  ['serper', '仅 Serper']
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setImageSearchProvider(id)}
+                  className={`rounded-lg py-1.5 text-[11.5px] font-medium transition-colors ${
+                    imageSearchProvider === id
+                      ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] shadow-xs'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5">
+              {serperKeyStatus.configured && (
+                <div className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1.5">
+                  <span className="font-mono text-[12px] text-[var(--ink-primary)]">
+                    Serper: {serperKeyStatus.masked}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleClearSerperKey()}
+                    className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-red-500"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    清除
+                  </button>
+                </div>
+              )}
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  value={serperKeyInput}
+                  onChange={(e) => setSerperKeyInput(e.target.value)}
+                  placeholder="可选：Serper API Key（Google Images 兜底，DPAPI 加密）"
+                  className="flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-main)] px-3 py-2 text-[12px] text-[var(--ink-primary)] placeholder-[var(--ink-secondary)] outline-none focus:border-[var(--ink-primary)]"
+                />
+                {serperKeyInput.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveSerperKey()}
+                    className="shrink-0 rounded-xl bg-[var(--accent-bg)] px-3 py-2 text-[12px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+                  >
+                    保存
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--ink-secondary)]">
+                <span>自动优先调用 DeepSeek Search，失败或无图时降级 Serper；缓存 6 天。</span>
+                <button
+                  type="button"
+                  onClick={() => void handleClearImageCache()}
+                  className="shrink-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  清理配图缓存
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <hr className="border-[var(--border-hairline)]" />
+
           {/* Auto Update Channel */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="font-semibold text-[var(--ink-primary)]">软件更新</div>
               <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
-                当前版本 v{runtimeInfo?.appVersion || '1.1.0'}
+                当前版本 v{runtimeInfo?.appVersion || '1.2.0'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">

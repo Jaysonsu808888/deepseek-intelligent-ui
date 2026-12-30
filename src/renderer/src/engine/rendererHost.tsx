@@ -14,12 +14,16 @@ import {
 } from '@renderer/components/catalog/Controls'
 import { Callout, FormulaBlock, MarkdownBlock, QuizCard, TabsCard } from '@renderer/components/catalog/RichBlocks'
 import { SandboxView } from '@renderer/components/catalog/SandboxView'
+import { SearchImage } from '@renderer/components/catalog/SearchImage'
 
 interface RenderNodesProps {
   nodes: AstNode[]
   state: Record<string, unknown>
   computed: Record<string, unknown>
   isDark?: boolean
+  isStreaming?: boolean
+  oriQuestion?: string
+  imageSearchEnabled?: boolean
   onSetState: (key: string, value: unknown) => void
 }
 
@@ -28,6 +32,9 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
   state,
   computed,
   isDark = false,
+  isStreaming = false,
+  oriQuestion,
+  imageSearchEnabled = true,
   onSetState
 }) => {
   return (
@@ -48,6 +55,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
               state={state}
               computed={computed}
               isDark={isDark}
+              isStreamingIncomplete={Boolean(isStreaming && node.autoClosed)}
               onSetState={onSetState}
             />
           )
@@ -65,6 +73,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
               state={state}
               computed={computed}
               isDark={isDark}
+              isStreamingIncomplete={Boolean(isStreaming && node.autoClosed)}
               onSetState={onSetState}
             />
           )
@@ -186,6 +195,18 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                 isDark={isDark}
               />
             )
+          case 'SearchImage':
+            return (
+              <SearchImage
+                key={`si-${idx}-${p.query}`}
+                query={p.query as string}
+                caption={p.caption as string | undefined}
+                alt={p.alt as string | undefined}
+                oriQuestion={oriQuestion}
+                enabled={imageSearchEnabled}
+                isStreamingTag={Boolean(isStreaming && node.autoClosed)}
+              />
+            )
           case 'Callout':
             return (
               <Callout
@@ -200,6 +221,9 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                     state={state}
                     computed={computed}
                     isDark={isDark}
+                    isStreaming={isStreaming}
+                    oriQuestion={oriQuestion}
+                    imageSearchEnabled={imageSearchEnabled}
                     onSetState={onSetState}
                   />
                 )}
@@ -295,8 +319,21 @@ export const RenderedCompiledDoc: React.FC<{
   state: Record<string, unknown>
   computed: Record<string, unknown>
   isDark?: boolean
+  isStreaming?: boolean
+  oriQuestion?: string
+  imageSearchEnabled?: boolean
   onSetState: (key: string, value: unknown) => void
-}> = ({ compiled, degraded, state, computed, isDark = false, onSetState }) => {
+}> = ({
+  compiled,
+  degraded,
+  state,
+  computed,
+  isDark = false,
+  isStreaming = false,
+  oriQuestion,
+  imageSearchEnabled = true,
+  onSetState
+}) => {
   if (degraded) {
     return <MarkdownBlock text={compiled.fallbackMarkdown} />
   }
@@ -306,6 +343,9 @@ export const RenderedCompiledDoc: React.FC<{
       state={state}
       computed={computed}
       isDark={isDark}
+      isStreaming={isStreaming}
+      oriQuestion={oriQuestion}
+      imageSearchEnabled={imageSearchEnabled}
       onSetState={onSetState}
     />
   )

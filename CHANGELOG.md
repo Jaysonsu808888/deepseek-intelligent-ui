@@ -4,6 +4,30 @@ All notable changes to **Deepseek Intelligent UI** will be documented in this fi
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-30
+
+### Added
+- **回答自动配图（`<SearchImage>`）**：
+  - 遵循「模型永不编造 URL」原则：模型仅输出 `query` / `caption` / `alt` 搜图意图，真实图片由主进程后端检索回填。
+  - **双源降级链**：优先使用 DeepSeek Search API（`POST /v1/tools/search`，`type: "text_to_image"`，复用现有 Key），失败或无图时自动降级 Serper（Google Images，可选 DPAPI 加密 Key）；过滤 `<400px` 小图、`.svg`/`.ico` 及头像图标，对中文技术与教材站（CSDN、知乎、电子发烧友等）加权排序。
+  - **本地缩略图缓存与安全协议**：通过 `app-cache://image/<hash>.<ext>` 自定义特权协议读取 `userData/image-cache/` 中的 6 天缓存缩略图（绝不把 Base64 写入 `state.json`），支持多级回退（本地缓存 → 代理缩略图 → `no-referrer` 原图 → 下一候选 → 仅显示来源链接卡 → 干净收起，永不留破图）。
+  - **灯箱与设置项**：白底画布（带 `原底 / 白底` 微切换）确保黑线电路图在深色模式下清晰，底部标注图注与 `来源：站点名 ↗`，点击放大灯箱（`Esc` 关闭）；设置页新增「回答自动配图」开关、搜图源切换、Serper Key 加密输入框与「清理配图缓存」按钮。
+- **实时与持久化思考计时**：模型思考时在状态胶囊与折叠栏实时显示 `正在深度思考 · X.Xs`，进入正文/结束后固定为 `已深度思考 X.Xs · 查看思考过程`；重启时自动将异常中断的 `streaming`/`retrying` 状态收口为 `aborted`，避免死读秒。
+
+### Fixed
+- **深色模式全面提亮与 SVG 幂等适配**：
+  - 深色语义变量升级为 `--ink-primary: #f3f4f6`、`--ink-secondary: #b8bdc6`、`--border-hairline: #3a3a3a`、`--border-strong: #525252`；数据表格与对比摘要正文改用主文字高对比色；移除 `index.html` 硬编码浅色 `<body>` 类。
+  - `SandboxView.tsx` 改用感知亮度解析（支持 `#rgb`/`#rrggbb`/`rgb()`/命名色）覆盖 `<svg>` 继承 `fill="#111827"` 与内联样式；修复模板字符串正则转义 bug（`parseRgb` 中 `\(`/`\s`/`\d`）并新增 `data-dark-adapted="1"` 幂等锁，避免多轮 `fitAndReport` 反复反转矩形底色。
+- **数学公式渲染修复**：
+  - 修复 `streamingCompiler.ts` 中 `parseJsxAttributes` 与 `parseSafeLiteral` 吞掉 LaTeX 单反斜杠的根因（`\dot` / `\frac` / `\beta` / `\parallel` / `\quad` / `\text` / `\left` / `\right` 等全部完整保留）。
+  - 新增 `normalizeLatex()` 剥离多余外层定界符并折叠误双转义命令；升级 `normalizeDisplayMath()` 兼容 `\[...\]`、`\(...\)`、未单独换行的多行 `$$`，并自动将 GFM 表格行内 `$...$` 中的原始 `|` 转义为 `\vert `，防止拆裂表格列。
+- **SVG/HTML 截断检测与骨架占位**：
+  - 流式未闭合 `<SvgView>`/`<HtmlView>` 时显示加载骨架，不再反复重载半截 iframe；结束后若缺失 `</svg>` 或结束标签则标为阻断错误触发自动修复，并在渲染侧通过 `repairIncompleteSvgMarkup()` 安全收尾及移除固定 `width`/`height` 属性防裁切。
+  - 移除此前误设的 `max_tokens: 8192`（恢复 DeepSeek 思考模式官方默认 **64K** / `max` 档 **128K** 输出预算），消除复杂多模态题目思考阶段耗尽额度返回空正文或截断 SVG 的问题。
+
+### Tested
+- 新增 `tests/v12Features.test.ts`（15 条用例，含内联沙箱脚本 `new Function()` 语法校验与 `data-dark-adapted` 幂等断言），全量 **7 个测试套件、42 条用例全部通过**，双端 `typecheck` 0 报错。
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

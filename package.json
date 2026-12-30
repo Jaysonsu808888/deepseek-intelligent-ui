@@ -1,6 +1,6 @@
 {
   "name": "deepseek-intelligent-ui",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Windows desktop interactive AI assistant powered by DeepSeek API with declarative MDX-DIL UI, QuickJS WASM sandbox, and sandboxed HTML/SVG escape hatch.",
   "main": "./out/main/index.js",
   "author": "Jayson",
