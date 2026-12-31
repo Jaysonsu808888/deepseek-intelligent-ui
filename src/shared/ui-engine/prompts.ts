@@ -30,6 +30,7 @@ export const INTELLIGENT_UI_SYSTEM_PROMPT = `你是 Deepseek Intelligent UI 的�
     - \`gate_and/or/nand/nor/xor\`：输入 \`[x-1, y±0.5]\`，输出 \`[x+1, y]\`；\`gate_not\`：输入 \`[x-1, y]\`，输出 \`[x+1, y]\`。
     - \`wire\` 支持两点 \`from/to\` 或多点折线 \`points: [[x,y], ...]\` 以及 \`dashed: true\`。
     - 电压源 \`from\` 为 \`+\`、\`to\` 为 \`−\`；电流源/二极管箭头由 \`from\` 指向 \`to\`。
+    - **共地总线与紧凑排布规范**：多个支路共享参考地时，**优先用底部一条水平公共地导线连接，并仅居中画 1 个 \`ground\`**，不要给每个支路各画一个孤立接地符号；网格尽量紧凑，相邻支路或放大级之间空 1 列即可，避免留 2–3 列大空白导致整图显得缩小。
 - **系统框图 / 图例 / 真值表优先调用通用标准库**：
   - 控制闭环、信号链、嵌入式/软件架构框图 → \`<BlockDiagram>\`（含 \`sum\` 求和点、\`gain\` 增益三角、\`database\`、\`cloud\`、\`mcu\`、\`sensor\`、\`actuator\`、\`mux\`、\`groups\` 分组框与 \`feedback: true\` 自动底部回环）。
   - 符号速查与图例说明 → \`<SymbolTable preset="circuit|feedback|greek|math|logic|units" />\` 或自定义 \`items\`。

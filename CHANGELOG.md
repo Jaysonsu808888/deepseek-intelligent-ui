@@ -4,6 +4,26 @@ All notable changes to **Deepseek Intelligent UI** will be documented in this fi
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-31
+
+### Added
+- **关闭窗口选择弹窗与「记住我的选择」**：
+  - 将原单一托盘开关升级为三态 `closeBehavior: 'ask' | 'tray' | 'exit'`（默认 `'ask'`，自动兼容迁移老版 `closeToTray` 设置）。
+  - 点击右上角 `×` 时弹出深浅主题自适应的 `<CloseConfirmModal>`，可选「最小化到系统托盘」或「直接退出程序」，底部提供「记住我的选择」勾选框（支持 `Esc` 取消、`Enter` 确认）。
+  - 「设置 → 窗口与后台」升级为三段式选择器（`每次询问` / `最小化到托盘` / `直接退出`）；托盘右键菜单升级为「关闭窗口行为」单选子菜单，双向实时同步。
+- **电路图全屏矢量放大灯箱**：`<CircuitDiagram>` 头部新增「放大」按钮，弹出全屏矢量灯箱，支持 `适应` / `100%` / `125%` / `150%` 无损缩放与 `Esc` 关闭。
+
+### Changed
+- **电路图自动合并共地总线（`mergeGrounds` 默认 `true`）**：
+  - `normalizeCircuitGroundBus()` 自动识别同一参考行上多个零散 `ground`，合并为一条连贯水平公共地总线 + T 形交点圆点 + 1 个居中接地符号；智能保留 `transformer` 电气隔离、避开底行水平元件且不合并不同名地（如 `AGND` / `DGND`）。
+- **电路图紧凑比例缩放与字号全面放大**：
+  - `computeCircuitLayout()` 按实际使用坐标裁掉冗余 `cols`/`rows` 留白，并自适应压缩独立支路/放大级之间的空白多列间隙（如 2–3 列大空隙压至 `68~90px`）。
+  - 全部三端/多端有源器件与逻辑门引脚改用 `toPx()` 动态对齐；放大标签字号（元件 `15px`、端口 `15.5px`、电源轨与节点 `14px`）及线宽/本体尺寸（电阻 `54×20`、电源圆 `r=21`、菱形受控源 `dR=25`、接地 `±16/±10/±4.5`），超宽图保留最小可读宽度并支持横向滚动。
+  - 同步在系统提示词中引导模型优先画底部公共地总线并保持紧凑网格排布。
+
+### Tested
+- 新增 `tests/v14Features.test.ts`（9 条用例，覆盖三态关闭设置与弹窗、截图 2 的 6 支路共地合并、变压器/水平元件/异名地隔离、稀疏 13×6 布局压缩与灯箱缩放），全量 **9 个测试套件、68 条用例全部通过**，双端 `typecheck` 0 报错。
+
 ## [1.3.0] - 2026-12-31
 
 ### Added

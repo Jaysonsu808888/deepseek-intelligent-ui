@@ -67,6 +67,8 @@ export interface DeepSeekUIBridge {
 
   onSettingsChanged: (handler: (settings: AppSettings) => void) => () => void
   onNewChatRequested: (handler: () => void) => () => void
+  confirmCloseAction: (payload: { action: 'tray' | 'exit'; remember: boolean }) => Promise<boolean>
+  onCloseDialogRequested: (handler: () => void) => () => void
 }
 
 const bridge: DeepSeekUIBridge = {
@@ -130,6 +132,12 @@ const bridge: DeepSeekUIBridge = {
     const listener = () => handler()
     ipcRenderer.on('app:new-chat', listener)
     return () => ipcRenderer.removeListener('app:new-chat', listener)
+  },
+  confirmCloseAction: (payload) => ipcRenderer.invoke('app:confirm-close-action', payload),
+  onCloseDialogRequested: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on('app:request-close-dialog', listener)
+    return () => ipcRenderer.removeListener('app:request-close-dialog', listener)
   }
 }
 

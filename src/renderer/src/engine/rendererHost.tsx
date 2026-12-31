@@ -109,6 +109,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                 cols={p.cols as number | undefined}
                 rows={p.rows as number | undefined}
                 symbolStyle={(p.symbolStyle as 'iec' | 'ieee') || 'iec'}
+                mergeGrounds={p.mergeGrounds === undefined ? true : Boolean(p.mergeGrounds)}
                 elements={p.elements as CircuitElementInput[]}
               />
             )

@@ -56,6 +56,7 @@ import { SettingsModal } from './components/app/SettingsModal'
 import { FeedbackModal } from './components/app/FeedbackModal'
 import { UpdateModal } from './components/app/UpdateModal'
 import { SymbolLibraryModal } from './components/app/SymbolLibraryModal'
+import { CloseConfirmModal } from './components/app/CloseConfirmModal'
 import { initRendererSentry } from './sentry'
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -68,7 +69,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   imageSearchEnabled: true,
   imageSearchProvider: 'auto',
-  closeToTray: false
+  closeToTray: false,
+  closeBehavior: 'ask'
 }
 
 interface ActiveStreamMeta {
@@ -163,6 +165,7 @@ export default function App() {
   const [streamingReqId, setStreamingReqId] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [symbolLibOpen, setSymbolLibOpen] = useState(false)
+  const [closeConfirmOpen, setCloseConfirmOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -367,6 +370,10 @@ export default function App() {
       schedulePersistConversations(conversationsRef.current, null)
     })
 
+    const offCloseDialog = window.deepseekUI.onCloseDialogRequested(() => {
+      setCloseConfirmOpen(true)
+    })
+
     const offStream = window.deepseekUI.onStreamEvent((ev: StreamChatEvent) => {
       const meta = streamMetaRef.current.get(ev.requestId)
       if (!meta) return
@@ -525,6 +532,7 @@ export default function App() {
       offUpdate()
       offSettings()
       offNewChat()
+      offCloseDialog()
       offStream()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1569,6 +1577,15 @@ export default function App() {
         onRefreshBalance={refreshBalance}
         onCheckUpdates={handleCheckUpdates}
         onToast={showToast}
+      />
+
+      <CloseConfirmModal
+        open={closeConfirmOpen}
+        onCancel={() => setCloseConfirmOpen(false)}
+        onConfirm={(payload) => {
+          setCloseConfirmOpen(false)
+          void window.deepseekUI.confirmCloseAction(payload)
+        }}
       />
 
       <SymbolLibraryModal

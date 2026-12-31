@@ -16,7 +16,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   imageSearchEnabled: true,
   imageSearchProvider: 'auto',
-  closeToTray: false
+  closeToTray: false,
+  closeBehavior: 'ask'
 }
 
 function getStatePath(): string {
@@ -39,10 +40,21 @@ export function loadPersistedState(): PersistedState {
   try {
     const raw = readFileSync(filePath, 'utf-8')
     const parsed = JSON.parse(raw) as Partial<PersistedState>
+    const rawSettings: Partial<AppSettings> = parsed.settings || {}
+    const resolvedCloseBehavior =
+      rawSettings.closeBehavior === 'ask' ||
+      rawSettings.closeBehavior === 'tray' ||
+      rawSettings.closeBehavior === 'exit'
+        ? rawSettings.closeBehavior
+        : rawSettings.closeToTray
+          ? 'tray'
+          : 'ask'
     return {
       settings: {
         ...DEFAULT_SETTINGS,
-        ...(parsed.settings || {})
+        ...rawSettings,
+        closeBehavior: resolvedCloseBehavior,
+        closeToTray: resolvedCloseBehavior === 'tray'
       },
       conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
       activeConversationId:
@@ -63,9 +75,18 @@ function saveAtomic(state: PersistedState): void {
 
 export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   const current = loadPersistedState()
+  let nextCloseBehavior =
+    current.settings.closeBehavior ?? (current.settings.closeToTray ? 'tray' : 'ask')
+  if (patch.closeBehavior !== undefined) {
+    nextCloseBehavior = patch.closeBehavior
+  } else if (patch.closeToTray !== undefined) {
+    nextCloseBehavior = patch.closeToTray ? 'tray' : 'exit'
+  }
   const nextSettings: AppSettings = {
     ...current.settings,
     ...patch,
+    closeBehavior: nextCloseBehavior,
+    closeToTray: nextCloseBehavior === 'tray',
     baseUrl: (patch.baseUrl ?? current.settings.baseUrl).trim().replace(/\/+$/, '') || APP_CONFIG.defaultBaseUrl,
     feedbackRelayUrl: (patch.feedbackRelayUrl ?? current.settings.feedbackRelayUrl).trim()
   }

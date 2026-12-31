@@ -3,6 +3,7 @@ export type ReasoningEffortUI = 'low' | 'medium' | 'high' | 'extra'
 export type UpdateChannel = 'stable' | 'beta'
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ImageSearchProvider = 'auto' | 'deepseek' | 'serper'
+export type CloseBehavior = 'ask' | 'tray' | 'exit'
 export type MessageViewMode = 'interactive' | 'source' | 'diagnostics'
 
 export type DiagnosticSeverity = 'info' | 'warning' | 'error'
@@ -91,6 +92,7 @@ export interface AppSettings {
   imageSearchEnabled: boolean
   imageSearchProvider: ImageSearchProvider
   closeToTray: boolean
+  closeBehavior: CloseBehavior
 }
 
 export interface ApiKeyStatus {

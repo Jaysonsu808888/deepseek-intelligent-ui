@@ -246,6 +246,7 @@ export const CircuitDiagramPropsSchema = z.object({
   cols: z.number().int().min(2).max(16).optional().default(5),
   rows: z.number().int().min(2).max(12).optional().default(3),
   symbolStyle: z.enum(['iec', 'ieee']).optional().default('iec'),
+  mergeGrounds: z.boolean().optional().default(true),
   elements: z.array(CircuitElementSchema).min(1)
 })
 

@@ -7,6 +7,7 @@ import type {
   AppRuntimeInfo,
   AppSettings,
   CaptureRect,
+  CloseBehavior,
   Conversation,
   FeedbackDraft,
   StreamChatEvent,
@@ -98,9 +99,43 @@ function showMainWindow(): void {
   mainWindow.focus()
 }
 
+function getEffectiveCloseBehavior(): CloseBehavior {
+  const s = getSettings()
+  if (s.closeBehavior === 'ask' || s.closeBehavior === 'tray' || s.closeBehavior === 'exit') {
+    return s.closeBehavior
+  }
+  return s.closeToTray ? 'tray' : 'ask'
+}
+
+function hideToTray(): void {
+  ensureTray()
+  mainWindow?.hide()
+  if (!trayBalloonShown && tray && process.platform === 'win32') {
+    trayBalloonShown = true
+    try {
+      tray.displayBalloon({
+        title: APP_CONFIG.appName,
+        content: '已最小化到系统托盘并在后台运行，点击或双击托盘图标可重新打开。'
+      })
+    } catch {
+      // Ignore balloon errors on unsupported shells
+    }
+  }
+}
+
 function syncTrayMenu(): void {
   if (!tray) return
-  const closeToTray = Boolean(getSettings().closeToTray)
+  const behavior = getEffectiveCloseBehavior()
+  const updateBehavior = (nextBehavior: CloseBehavior) => {
+    const next = updateSettings({
+      closeBehavior: nextBehavior,
+      closeToTray: nextBehavior === 'tray'
+    })
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('settings:changed', next)
+    }
+    applyTrayPreference(next.closeBehavior === 'tray')
+  }
   const menu = Menu.buildFromTemplate([
     {
       label: '显示主窗口',
@@ -115,16 +150,27 @@ function syncTrayMenu(): void {
     },
     { type: 'separator' },
     {
-      label: '关闭时最小化到托盘',
-      type: 'checkbox',
-      checked: closeToTray,
-      click: (item) => {
-        const next = updateSettings({ closeToTray: item.checked })
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('settings:changed', next)
+      label: '关闭窗口行为',
+      submenu: [
+        {
+          label: '每次关闭时询问',
+          type: 'radio',
+          checked: behavior === 'ask',
+          click: () => updateBehavior('ask')
+        },
+        {
+          label: '最小化到托盘',
+          type: 'radio',
+          checked: behavior === 'tray',
+          click: () => updateBehavior('tray')
+        },
+        {
+          label: '直接退出程序',
+          type: 'radio',
+          checked: behavior === 'exit',
+          click: () => updateBehavior('exit')
         }
-        applyTrayPreference(next.closeToTray)
-      }
+      ]
     },
     { type: 'separator' },
     {
@@ -212,21 +258,19 @@ function createWindow(): void {
   })
 
   mainWindow.on('close', (event) => {
-    if (!isQuitting && getSettings().closeToTray) {
-      event.preventDefault()
-      ensureTray()
-      mainWindow?.hide()
-      if (!trayBalloonShown && tray && process.platform === 'win32') {
-        trayBalloonShown = true
-        try {
-          tray.displayBalloon({
-            title: APP_CONFIG.appName,
-            content: '已最小化到系统托盘并在后台运行，点击或双击托盘图标可重新打开。'
-          })
-        } catch {
-          // Ignore balloon errors on unsupported shells
-        }
-      }
+    if (isQuitting) return
+    const behavior = getEffectiveCloseBehavior()
+    if (behavior === 'exit') return
+    event.preventDefault()
+    if (behavior === 'tray') {
+      hideToTray()
+      return
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      if (mainWindow.isMinimized()) mainWindow.restore()
+      mainWindow.show()
+      mainWindow.focus()
+      mainWindow.webContents.send('app:request-close-dialog')
     }
   })
 
@@ -268,6 +312,31 @@ function registerIpcHandlers(): void {
     return false
   })
 
+  ipcMain.handle(
+    'app:confirm-close-action',
+    (_event, payload: { action: 'tray' | 'exit'; remember: boolean }) => {
+      const action = payload?.action === 'exit' ? 'exit' : 'tray'
+      if (payload?.remember) {
+        const next = updateSettings({
+          closeBehavior: action,
+          closeToTray: action === 'tray'
+        })
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('settings:changed', next)
+        }
+        syncTrayMenu()
+      }
+      if (action === 'tray') {
+        hideToTray()
+      } else {
+        isQuitting = true
+        destroyTray()
+        app.quit()
+      }
+      return true
+    }
+  )
+
   ipcMain.handle('store:load', () => loadPersistedState())
 
   ipcMain.handle('store:save-settings', (_event, patch: Partial<AppSettings>) => {
@@ -278,8 +347,8 @@ function registerIpcHandlers(): void {
     if (patch.theme) {
       nativeTheme.themeSource = patch.theme
     }
-    if (patch.closeToTray !== undefined) {
-      applyTrayPreference(next.closeToTray)
+    if (patch.closeBehavior !== undefined || patch.closeToTray !== undefined) {
+      applyTrayPreference(next.closeBehavior === 'tray')
     }
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('settings:changed', next)
@@ -551,7 +620,7 @@ if (!gotSingleInstanceLock) {
     initMainSentry()
     registerIpcHandlers()
     createWindow()
-    if (getSettings().closeToTray) {
+    if (getEffectiveCloseBehavior() === 'tray') {
       ensureTray()
     }
     initAutoUpdater()
@@ -573,7 +642,7 @@ if (!gotSingleInstanceLock) {
   })
 
   app.on('window-all-closed', () => {
-    if (process.platform !== 'darwin' && !getSettings().closeToTray) {
+    if (process.platform !== 'darwin' && getEffectiveCloseBehavior() !== 'tray') {
       app.quit()
     }
   })
