@@ -12,6 +12,9 @@ files:
   - "!**/*.map"
   - "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}"
 asar: true
+asarUnpack:
+  - resources/icon.ico
+  - resources/icon.png
 generateUpdatesFilesForAllChannels: true
 publish:
   - provider: github

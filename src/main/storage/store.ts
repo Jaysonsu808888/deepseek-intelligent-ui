@@ -15,7 +15,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
   theme: 'light',
   imageSearchEnabled: true,
-  imageSearchProvider: 'auto'
+  imageSearchProvider: 'auto',
+  closeToTray: false
 }
 
 function getStatePath(): string {

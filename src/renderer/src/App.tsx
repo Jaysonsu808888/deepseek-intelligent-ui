@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowUp,
   Bell,
+  Code2,
   FileText,
   Image as ImageIcon,
   KeyRound,
+  LayoutGrid,
   MessageSquare,
   MessageSquarePlus,
   PanelLeft,
@@ -53,6 +55,7 @@ import { MessageTurn } from './components/app/MessageTurn'
 import { SettingsModal } from './components/app/SettingsModal'
 import { FeedbackModal } from './components/app/FeedbackModal'
 import { UpdateModal } from './components/app/UpdateModal'
+import { SymbolLibraryModal } from './components/app/SymbolLibraryModal'
 import { initRendererSentry } from './sentry'
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -64,7 +67,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
   theme: 'light',
   imageSearchEnabled: true,
-  imageSearchProvider: 'auto'
+  imageSearchProvider: 'auto',
+  closeToTray: false
 }
 
 interface ActiveStreamMeta {
@@ -158,6 +162,7 @@ export default function App() {
 
   const [streamingReqId, setStreamingReqId] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [symbolLibOpen, setSymbolLibOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -351,6 +356,17 @@ export default function App() {
       }
     })
 
+    const offSettings = window.deepseekUI.onSettingsChanged((next) => {
+      setSettings({ ...DEFAULT_SETTINGS, ...next })
+    })
+
+    const offNewChat = window.deepseekUI.onNewChatRequested(() => {
+      setActiveConvId(null)
+      setInput('')
+      setPendingAttachments([])
+      schedulePersistConversations(conversationsRef.current, null)
+    })
+
     const offStream = window.deepseekUI.onStreamEvent((ev: StreamChatEvent) => {
       const meta = streamMetaRef.current.get(ev.requestId)
       if (!meta) return
@@ -507,6 +523,8 @@ export default function App() {
     return () => {
       mounted = false
       offUpdate()
+      offSettings()
+      offNewChat()
       offStream()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -616,7 +634,7 @@ export default function App() {
     setActiveConvId(conv.id)
   }
 
-  const handlePickAttachments = async (mode: 'image' | 'document') => {
+  const handlePickAttachments = async (mode: 'image' | 'document' | 'code') => {
     setAttachMenuOpen(false)
     try {
       const { attachments, errors } = await window.deepseekUI.pickAttachments(mode)
@@ -1099,27 +1117,36 @@ export default function App() {
               </button>
             )}
 
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-4 gap-0.5 text-[11.5px]">
+              <button
+                type="button"
+                onClick={() => setSymbolLibOpen(true)}
+                className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                title="浏览内置标准电路元件与通用符号库"
+              >
+                <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                图元
+              </button>
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
-                <Settings className="h-3.5 w-3.5" />
+                <Settings className="h-3.5 w-3.5 shrink-0" />
                 设置
               </button>
               <button
                 type="button"
                 onClick={() => setFeedbackOpen(true)}
-                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
               >
-                <Bell className="h-3.5 w-3.5" />
+                <Bell className="h-3.5 w-3.5 shrink-0" />
                 反馈
               </button>
               <button
                 type="button"
                 onClick={() => void handleCheckUpdates()}
-                className="flex items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                className="flex items-center justify-center rounded-lg px-1 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
                 title="检查更新"
               >
                 <span className="tabular-nums">v{runtimeInfo?.appVersion || APP_CONFIG.version}</span>
@@ -1144,8 +1171,8 @@ export default function App() {
             <div className="mt-2 text-[15px] font-semibold text-[var(--ink-primary)]">
               松开以上传图片或文档
             </div>
-            <div className="mt-1 text-[12px] text-[var(--ink-secondary)]">
-              支持 PNG / JPG / WebP / GIF、PDF、DOCX 以及常见文本与代码文件
+            <div className="mt-1 text-center text-[12px] text-[var(--ink-secondary)]">
+              支持 PNG / JPG / WebP / GIF / BMP、PDF / Word / PPT / Excel / EPUB / RTF、TeX / Notebook / 代码与电路网表
             </div>
           </div>
         )}
@@ -1438,22 +1465,45 @@ export default function App() {
                     <Plus className="h-4.5 w-4.5" />
                   </button>
                   {attachMenuOpen && (
-                    <div className="absolute bottom-11 left-0 z-30 w-44 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] p-1 shadow-lg">
+                    <div className="absolute bottom-11 left-0 z-30 w-[264px] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] p-1.5 shadow-xl">
                       <button
                         type="button"
                         onClick={() => void handlePickAttachments('image')}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                        className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)]"
                       >
-                        <ImageIcon className="h-4 w-4 text-[var(--ink-secondary)]" />
-                        上传图片
+                        <ImageIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">上传图片</div>
+                          <div className="text-[10.5px] text-[var(--ink-secondary)]">
+                            PNG / JPG / WebP / GIF / BMP（可粘贴）
+                          </div>
+                        </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => void handlePickAttachments('document')}
-                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                        className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)]"
                       >
-                        <FileText className="h-4 w-4 text-[var(--ink-secondary)]" />
-                        上传文档
+                        <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">上传文档</div>
+                          <div className="text-[10.5px] text-[var(--ink-secondary)]">
+                            PDF / Word(.docx,.doc) / PPT / Excel / EPUB / RTF / ODT
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handlePickAttachments('code')}
+                        className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                      >
+                        <Code2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">上传代码与数据</div>
+                          <div className="text-[10.5px] text-[var(--ink-secondary)]">
+                            MD / TXT / CSV / JSON / TeX / Notebook / C·Py·Verilog / .cir
+                          </div>
+                        </div>
                       </button>
                     </div>
                   )}
@@ -1519,6 +1569,11 @@ export default function App() {
         onRefreshBalance={refreshBalance}
         onCheckUpdates={handleCheckUpdates}
         onToast={showToast}
+      />
+
+      <SymbolLibraryModal
+        open={symbolLibOpen}
+        onClose={() => setSymbolLibOpen(false)}
       />
 
       <FeedbackModal

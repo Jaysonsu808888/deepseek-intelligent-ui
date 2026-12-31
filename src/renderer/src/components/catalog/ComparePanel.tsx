@@ -1,6 +1,6 @@
 import React from 'react'
 import katex from 'katex'
-import { normalizeLatex } from './RichBlocks'
+import { InlineMathText, normalizeLatex } from './RichBlocks'
 
 export interface CompareColumn {
   title: string
@@ -43,13 +43,16 @@ export const ComparePanel: React.FC<{
               )}
             </div>
             {col.summary && (
-              <p className="mt-2 text-[13px] leading-relaxed text-[var(--ink-primary)]/85">{col.summary}</p>
+              <p className="mt-2 text-[13px] leading-relaxed text-[var(--ink-primary)]/85">
+                <InlineMathText text={col.summary} />
+              </p>
             )}
             {col.formula && (
               <div
                 className="my-2 overflow-x-auto rounded-md bg-[var(--bg-subtle)] px-3 py-2 text-center text-[13px] text-[var(--ink-primary)]"
                 dangerouslySetInnerHTML={{
                   __html: katex.renderToString(normalizeLatex(col.formula), {
+                    strict: false,
                     throwOnError: false,
                     displayMode: false
                   })
@@ -61,7 +64,9 @@ export const ComparePanel: React.FC<{
                 {col.points.map((pt, pIdx) => (
                   <li key={pIdx} className="flex items-start gap-2">
                     <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--ink-primary)]" />
-                    <span>{pt}</span>
+                    <span>
+                      <InlineMathText text={pt} />
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -90,7 +95,7 @@ export const DataTable: React.FC<{
           <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]">
             {columns.map((col, idx) => (
               <th key={idx} className="whitespace-nowrap px-4 py-2.5 font-semibold text-[var(--ink-primary)]">
-                {col}
+                <InlineMathText text={col} />
               </th>
             ))}
           </tr>
@@ -108,7 +113,7 @@ export const DataTable: React.FC<{
                     cIdx === 0 ? 'font-medium text-[var(--ink-primary)]' : 'text-[var(--ink-primary)]/90'
                   }`}
                 >
-                  {row[cIdx] !== undefined ? String(row[cIdx]) : '—'}
+                  {row[cIdx] !== undefined ? <InlineMathText text={String(row[cIdx])} /> : '—'}
                 </td>
               ))}
             </tr>

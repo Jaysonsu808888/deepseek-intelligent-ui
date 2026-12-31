@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { BLOCK_NODE_KINDS, CIRCUIT_SYMBOL_KINDS } from './symbolCatalog'
 
 /**
  * Forbidden pixel-positioning props on declarative components.
@@ -209,38 +210,112 @@ export const SearchImagePropsSchema = z.object({
   alt: z.string().optional()
 })
 
-export const CircuitElementSchema = z.object({
-  kind: z.enum([
-    'resistor',
-    'capacitor',
-    'inductor',
-    'opamp',
-    'ground',
-    'terminal',
-    'node',
-    'vsource',
-    'isource',
-    'wire'
-  ]),
+const RawCircuitElementSchema = z.object({
+  kind: z.enum(CIRCUIT_SYMBOL_KINDS),
   from: z.tuple([z.number().finite(), z.number().finite()]),
   to: z.tuple([z.number().finite(), z.number().finite()]).optional(),
+  points: z.array(z.tuple([z.number().finite(), z.number().finite()])).min(2).optional(),
   label: z.string().optional(),
   value: z.string().optional(),
   labelPos: z.enum(['top', 'bottom', 'left', 'right']).optional(),
-  inverted: z.boolean().optional()
+  inverted: z.boolean().optional(),
+  flip: z.boolean().optional(),
+  closed: z.boolean().optional(),
+  dashed: z.boolean().optional(),
+  core: z.boolean().optional(),
+  orientation: z.enum(['h', 'v']).optional()
 })
+
+export const CircuitElementSchema = z.preprocess((val) => {
+  if (val && typeof val === 'object' && !Array.isArray(val)) {
+    const obj = { ...(val as Record<string, unknown>) }
+    if (!obj.from && obj.at) {
+      obj.from = obj.at
+    }
+    if (!obj.from && Array.isArray(obj.points) && obj.points.length > 0) {
+      obj.from = obj.points[0]
+    }
+    return obj
+  }
+  return val
+}, RawCircuitElementSchema)
 
 export const CircuitDiagramPropsSchema = z.object({
   title: z.string().optional(),
   subtitle: z.string().optional(),
-  cols: z.number().int().min(2).max(12).optional().default(5),
-  rows: z.number().int().min(2).max(8).optional().default(3),
+  cols: z.number().int().min(2).max(16).optional().default(5),
+  rows: z.number().int().min(2).max(12).optional().default(3),
+  symbolStyle: z.enum(['iec', 'ieee']).optional().default('iec'),
   elements: z.array(CircuitElementSchema).min(1)
+})
+
+const BLOCK_NODE_TYPES = BLOCK_NODE_KINDS.filter((k) => k !== 'group') as [
+  Exclude<(typeof BLOCK_NODE_KINDS)[number], 'group'>,
+  ...Exclude<(typeof BLOCK_NODE_KINDS)[number], 'group'>[]
+]
+
+export const BlockDiagramNodeSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().optional().default(''),
+  sublabel: z.string().optional(),
+  type: z.enum(BLOCK_NODE_TYPES).optional().default('block'),
+  signs: z.string().optional()
+})
+
+export const BlockDiagramEdgeSchema = z.object({
+  from: z.string().min(1),
+  to: z.string().min(1),
+  label: z.string().optional(),
+  feedback: z.boolean().optional(),
+  dashed: z.boolean().optional()
+})
+
+export const BlockDiagramGroupSchema = z.object({
+  id: z.string().optional(),
+  label: z.string().min(1),
+  nodes: z.array(z.string().min(1)).min(1)
+})
+
+export const BlockDiagramPropsSchema = z.object({
+  title: z.string().optional(),
+  subtitle: z.string().optional(),
+  direction: z.enum(['LR', 'TB']).optional().default('LR'),
+  nodes: z.array(BlockDiagramNodeSchema).min(1),
+  edges: z.array(BlockDiagramEdgeSchema).optional().default([]),
+  groups: z.array(BlockDiagramGroupSchema).optional().default([])
+})
+
+export const SymbolTableEntrySchema = z.object({
+  symbolId: z.enum(CIRCUIT_SYMBOL_KINDS).optional(),
+  latex: z.string().optional(),
+  symbol: z.string().optional(),
+  name: z.string().min(1),
+  meaning: z.string().min(1),
+  unit: z.string().optional()
+})
+
+export const SymbolTablePropsSchema = z.object({
+  title: z.string().optional(),
+  preset: z.enum(['circuit', 'feedback', 'greek', 'math', 'logic', 'units']).optional(),
+  columns: z.number().int().min(1).max(3).optional().default(2),
+  items: z.array(SymbolTableEntrySchema).optional().default([])
+})
+
+export const TruthTablePropsSchema = z.object({
+  title: z.string().optional(),
+  inputs: z.array(z.string().min(1)).min(1),
+  outputs: z.array(z.string().min(1)).min(1),
+  rows: z.array(z.array(z.union([z.string(), z.number()]))).min(1),
+  expression: z.string().optional(),
+  note: z.string().optional()
 })
 
 export const COMPONENT_SCHEMAS = {
   Flowchart: FlowchartPropsSchema,
   CircuitDiagram: CircuitDiagramPropsSchema,
+  BlockDiagram: BlockDiagramPropsSchema,
+  SymbolTable: SymbolTablePropsSchema,
+  TruthTable: TruthTablePropsSchema,
   ComparePanel: ComparePanelPropsSchema,
   DataTable: DataTablePropsSchema,
   Timeline: TimelinePropsSchema,
@@ -267,6 +342,9 @@ export const ESCAPE_HATCH_COMPONENTS = new Set<string>(['HtmlView', 'SvgView'])
 export const SELF_CLOSING_OR_LEAF_COMPONENTS = new Set<string>([
   'Flowchart',
   'CircuitDiagram',
+  'BlockDiagram',
+  'SymbolTable',
+  'TruthTable',
   'ComparePanel',
   'DataTable',
   'Timeline',

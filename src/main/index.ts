@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, net, protocol, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, shell, Tray } from 'electron'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'fs'
@@ -57,10 +57,118 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
+let isQuitting = false
+let trayBalloonShown = false
 const activeStreams = new Map<string, AbortController>()
 
 function getImageCacheDir(): string {
   return join(app.getPath('userData'), 'image-cache')
+}
+
+function resolveTrayIcon(): Electron.NativeImage {
+  const candidates = app.isPackaged
+    ? [
+        join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'icon.ico'),
+        join(process.resourcesPath, 'app.asar.unpacked', 'resources', 'icon.png'),
+        join(__dirname, '../../resources/icon.ico'),
+        join(__dirname, '../../resources/icon.png')
+      ]
+    : [
+        join(__dirname, '../../resources/icon.ico'),
+        join(__dirname, '../../resources/icon.png')
+      ]
+
+  for (const p of candidates) {
+    if (existsSync(p)) {
+      const img = nativeImage.createFromPath(p)
+      if (!img.isEmpty()) return img
+    }
+  }
+  return nativeImage.createEmpty()
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function syncTrayMenu(): void {
+  if (!tray) return
+  const closeToTray = Boolean(getSettings().closeToTray)
+  const menu = Menu.buildFromTemplate([
+    {
+      label: '显示主窗口',
+      click: () => showMainWindow()
+    },
+    {
+      label: '新建对话',
+      click: () => {
+        showMainWindow()
+        mainWindow?.webContents.send('app:new-chat')
+      }
+    },
+    { type: 'separator' },
+    {
+      label: '关闭时最小化到托盘',
+      type: 'checkbox',
+      checked: closeToTray,
+      click: (item) => {
+        const next = updateSettings({ closeToTray: item.checked })
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('settings:changed', next)
+        }
+        applyTrayPreference(next.closeToTray)
+      }
+    },
+    { type: 'separator' },
+    {
+      label: `退出 ${APP_CONFIG.appName}`,
+      click: () => {
+        isQuitting = true
+        app.quit()
+      }
+    }
+  ])
+  tray.setContextMenu(menu)
+}
+
+function ensureTray(): void {
+  if (tray) {
+    syncTrayMenu()
+    return
+  }
+  try {
+    tray = new Tray(resolveTrayIcon())
+    tray.setToolTip(APP_CONFIG.appName)
+    tray.on('click', () => showMainWindow())
+    tray.on('double-click', () => showMainWindow())
+    syncTrayMenu()
+  } catch {
+    tray = null
+  }
+}
+
+function destroyTray(): void {
+  if (tray) {
+    tray.destroy()
+    tray = null
+  }
+}
+
+function applyTrayPreference(enabled: boolean): void {
+  if (enabled) {
+    ensureTray()
+  } else if (!mainWindow || mainWindow.isDestroyed() || mainWindow.isVisible()) {
+    destroyTray()
+  } else {
+    syncTrayMenu()
+  }
 }
 
 function sendStreamEvent(event: StreamChatEvent): void {
@@ -101,6 +209,25 @@ function createWindow(): void {
       shell.openExternal(url)
     }
     return { action: 'deny' }
+  })
+
+  mainWindow.on('close', (event) => {
+    if (!isQuitting && getSettings().closeToTray) {
+      event.preventDefault()
+      ensureTray()
+      mainWindow?.hide()
+      if (!trayBalloonShown && tray && process.platform === 'win32') {
+        trayBalloonShown = true
+        try {
+          tray.displayBalloon({
+            title: APP_CONFIG.appName,
+            content: '已最小化到系统托盘并在后台运行，点击或双击托盘图标可重新打开。'
+          })
+        } catch {
+          // Ignore balloon errors on unsupported shells
+        }
+      }
+    }
   })
 
   mainWindow.on('closed', () => {
@@ -150,6 +277,12 @@ function registerIpcHandlers(): void {
     }
     if (patch.theme) {
       nativeTheme.themeSource = patch.theme
+    }
+    if (patch.closeToTray !== undefined) {
+      applyTrayPreference(next.closeToTray)
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('settings:changed', next)
     }
     return next
   })
@@ -283,6 +416,7 @@ function registerIpcHandlers(): void {
     return next
   })
   ipcMain.handle('updater:install', () => {
+    isQuitting = true
     quitAndInstallUpdate()
     return true
   })
@@ -325,7 +459,7 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'attachments:pick',
-    async (_event, mode: 'image' | 'document' | 'any' = 'any') => {
+    async (_event, mode: 'image' | 'document' | 'code' | 'any' = 'any') => {
       if (!mainWindow || mainWindow.isDestroyed()) return { attachments: [], errors: [] }
       return pickAttachmentsDialog(mainWindow, mode)
     }
@@ -374,50 +508,73 @@ function migrateLegacyUserData(): void {
   }
 }
 
-app.whenReady().then(() => {
-  migrateLegacyUserData()
-  nativeTheme.themeSource = getSettings().theme || 'light'
-  protocol.handle('app-cache', (request) => {
-    try {
-      const parsed = new URL(request.url)
-      if (parsed.hostname !== 'image') {
-        return new Response('Forbidden', { status: 403 })
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+
+if (!gotSingleInstanceLock) {
+  app.quit()
+} else {
+  app.on('second-instance', () => {
+    showMainWindow()
+  })
+
+  app.on('before-quit', () => {
+    isQuitting = true
+  })
+
+  app.on('will-quit', () => {
+    destroyTray()
+  })
+
+  app.whenReady().then(() => {
+    migrateLegacyUserData()
+    nativeTheme.themeSource = getSettings().theme || 'light'
+    protocol.handle('app-cache', (request) => {
+      try {
+        const parsed = new URL(request.url)
+        if (parsed.hostname !== 'image') {
+          return new Response('Forbidden', { status: 403 })
+        }
+        const filename = parsed.pathname.replace(/^\/+/, '')
+        if (!/^[a-f0-9]{16,64}\.(png|jpe?g|webp|gif)$/i.test(filename)) {
+          return new Response('Invalid filename', { status: 400 })
+        }
+        const filePath = join(getImageCacheDir(), filename)
+        if (!existsSync(filePath)) {
+          return new Response('Not found', { status: 404 })
+        }
+        return net.fetch(pathToFileURL(filePath).toString())
+      } catch {
+        return new Response('Bad request', { status: 400 })
       }
-      const filename = parsed.pathname.replace(/^\/+/, '')
-      if (!/^[a-f0-9]{16,64}\.(png|jpe?g|webp|gif)$/i.test(filename)) {
-        return new Response('Invalid filename', { status: 400 })
+    })
+    app.setAccessibilitySupportEnabled(true)
+    initMainSentry()
+    registerIpcHandlers()
+    createWindow()
+    if (getSettings().closeToTray) {
+      ensureTray()
+    }
+    initAutoUpdater()
+
+    // Silent startup update check in packaged builds
+    if (app.isPackaged) {
+      setTimeout(() => {
+        void checkForUpdates(false)
+      }, 3500)
+    }
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      } else {
+        showMainWindow()
       }
-      const filePath = join(getImageCacheDir(), filename)
-      if (!existsSync(filePath)) {
-        return new Response('Not found', { status: 404 })
-      }
-      return net.fetch(pathToFileURL(filePath).toString())
-    } catch {
-      return new Response('Bad request', { status: 400 })
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin' && !getSettings().closeToTray) {
+      app.quit()
     }
   })
-  app.setAccessibilitySupportEnabled(true)
-  initMainSentry()
-  registerIpcHandlers()
-  createWindow()
-  initAutoUpdater()
-
-  // Silent startup update check in packaged builds
-  if (app.isPackaged) {
-    setTimeout(() => {
-      void checkForUpdates(false)
-    }, 3500)
-  }
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
-    }
-  })
-})
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    app.quit()
-  }
-})
+}

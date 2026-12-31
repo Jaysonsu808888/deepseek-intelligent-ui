@@ -66,6 +66,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [imageSearchProvider, setImageSearchProvider] = useState<ImageSearchProvider>(
     settings.imageSearchProvider || 'auto'
   )
+  const [closeToTray, setCloseToTray] = useState<boolean>(settings.closeToTray ?? false)
   const [telemetryEnabled, setTelemetryEnabled] = useState(settings.telemetryEnabled)
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null)
@@ -79,6 +80,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setTheme(settings.theme || 'light')
       setImageSearchEnabled(settings.imageSearchEnabled ?? true)
       setImageSearchProvider(settings.imageSearchProvider || 'auto')
+      setCloseToTray(settings.closeToTray ?? false)
       setTelemetryEnabled(settings.telemetryEnabled)
       setApiKeyInput('')
       setSerperKeyInput('')
@@ -163,6 +165,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         theme,
         imageSearchEnabled,
         imageSearchProvider,
+        closeToTray,
         telemetryEnabled
       })
       onToast('设置已保存')
@@ -421,12 +424,39 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <hr className="border-[var(--border-hairline)]" />
 
+          {/* Window & Background Tray */}
+          <section className="space-y-2">
+            <div className="font-semibold text-[var(--ink-primary)]">窗口与后台</div>
+            <label className="flex cursor-pointer items-start justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3.5 py-2.5">
+              <div>
+                <div className="text-[12.5px] font-medium text-[var(--ink-primary)]">
+                  关闭窗口时最小化到系统托盘（后台运行）
+                </div>
+                <div className="mt-0.5 text-[11.5px] text-[var(--ink-secondary)]">
+                  开启后点击右上角 × 会隐藏至任务栏右下角托盘，不中断运行；双击托盘图标恢复，右键菜单可彻底退出。
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={closeToTray}
+                onChange={(e) => {
+                  const checked = e.target.checked
+                  setCloseToTray(checked)
+                  void onSaveSettings({ closeToTray: checked })
+                }}
+                className="mt-1 h-4 w-4 shrink-0 accent-[var(--ink-primary)]"
+              />
+            </label>
+          </section>
+
+          <hr className="border-[var(--border-hairline)]" />
+
           {/* Auto Update Channel */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
               <div className="font-semibold text-[var(--ink-primary)]">软件更新</div>
               <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
-                当前版本 v{runtimeInfo?.appVersion || '1.2.0'}
+                当前版本 v{runtimeInfo?.appVersion || '1.3.0'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">

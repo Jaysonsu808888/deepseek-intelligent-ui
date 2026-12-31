@@ -1,4 +1,5 @@
 import React from 'react'
+import { InlineMathText } from './RichBlocks'
 
 export interface TimelineItem {
   step?: string
@@ -25,14 +26,18 @@ export const Timeline: React.FC<{
               {item.step ?? idx + 1}
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              <h4 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">{item.title}</h4>
+              <h4 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                <InlineMathText text={item.title} />
+              </h4>
               {item.tag && (
                 <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)]">
                   {item.tag}
                 </span>
               )}
             </div>
-            <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">{item.description}</p>
+            <p className="mt-1 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
+              <InlineMathText text={item.description} />
+            </p>
           </li>
         ))}
       </ol>

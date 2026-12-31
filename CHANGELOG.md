@@ -4,6 +4,35 @@ All notable changes to **Deepseek Intelligent UI** will be documented in this fi
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-31
+
+### Added
+- **内置 44 类标准电路元件矢量库（`<CircuitDiagram>`）**：
+  - 统一注册于 `src/shared/ui-engine/symbolCatalog.ts` 与高标准矢量绘制库 `src/renderer/src/components/catalog/symbols/circuitSymbols.tsx`，涵盖无源元件（电阻/电位器/可变电阻/无极性电容/电解电容/电感/熔断器）、独立与受控源（通用电压源/直流电池/交流源/电流源/菱形 VCVS·VCCS·CCVS·CCCS）、二极管与开关（整流/稳压/LED/肖特基/开关）、三端与多端有源器件（NPN/PNP/NMOS/PMOS/NJFET/PJFET/运放/变压器）、6 类数字逻辑门（AND/OR/NOT/NAND/NOR/XOR）以及电源轨/地/端子/节点/多点折线导线/电表/箭头/分区框。
+  - 支持 `IEC / 国标矩形` 与 `IEEE / 美标锯齿` 电阻样式一键切换，三端器件与逻辑门严格对齐整数/半格网格，按 Z-Order 分层遮盖底线，内联 `renderCircuitLabel()` 渲染上下标与希腊字母不重置 `x`。
+- **内置通用标准图元与符号库**：
+  - `<BlockDiagram>`：基于 Dagre 的系统/控制/嵌入式架构框图组件，内置 12 类原语（`block`/`sum`/`gain`/`branch`/`io`/`database`/`cloud`/`mcu`/`sensor`/`actuator`/`mux`/`group`），支持 `feedback: true` 自动底部/右侧回环避让与虚线分组框。
+  - `<SymbolTable>`：6 套即用符号速查与图例预设（`circuit`、`feedback`、`greek`、`math`、`logic`、`units`），直接复用真实矢量元件图标与 KaTeX。
+  - `<TruthTable>`：数字逻辑真值表/状态表组件，双线分隔输入与输出列，自动渲染 `1/H`、`0/L`、`X/Z/↑/↓` 状态徽标与布尔表达式。
+  - 应用内「图元库」浏览弹窗（左侧栏底部入口）：支持按分类预览全部 44 类电路元件（含 `IEC/IEEE` 实时切换）、12 类框图原语及 6 套符号预设。
+- **扩展上传文档类型与三分类 `+` 菜单**：
+  - 新增纯 JS/Node 本地解析：`xlsx`/`xls`/`xlsm`/`ods`（`xlsx` 转 Markdown 表格）、`pptx`（`jszip` 逐页提取正文与演讲者备注）、`odt`/`odp`（OpenDocument）、`doc`（`word-extractor`）、`epub`（`jszip` 按 OPF spine 顺序解析）、`rtf`（跳过头部表并解码 Unicode）、`ipynb`（Jupyter Notebook 单元与输出），并扩充 `.tex`/`.bib`/`.m`/`.ino`/`.asm`/`.rs`/`.go`/`.java`/`.cs`/`.vue`/`.svg`/`.net`/`.xdc`/`.qsf` 等代码与网表后缀，图片补充 `.bmp`（经 Electron `nativeImage` 自动转 PNG）。
+  - 输入框 `+` 菜单升级为三分类带格式说明副标题（「上传图片」「上传文档」「上传代码与数据」），拖拽提示同步更新。
+- **关闭窗口托盘化后台运行**：
+  - 新增 `closeToTray` 设置项（默认关闭），「设置 → 窗口与后台」提供开关，即时生效。
+  - 主进程接入单实例锁（`second-instance` 唤醒隐藏窗口）、`asarUnpack` 物理路径托盘图标、点击/双击恢复窗口、右键菜单（显示主窗口 / 新建对话 / 关闭时最小化到托盘 / 退出），以及首次隐藏时的系统气泡提示；正常退出与自动更新安装时自动放行。
+
+### Fixed
+- **彻底根治数学公式乱码（4 层根因修复）**：
+  1. `parseSafeLiteral()` 遇到含 `\` 的字面量时跳过 `JSON.parse` 快路径，避免 `\frac`/`\beta`/`\text`/`\neq`/`\right` 被静默解析成 `\x0c`/`\x08`/`\x09`/`\x0d` 控制字符。
+  2. `normalizeLatex()` 在 `.trim()` **之前**恢复历史遗留控制字符（避免开头的 `\x0c` 被 `.trim()` 裁掉）并折叠误双转义命令。
+  3. 重写 `normalizeDisplayMath()` 为整文扫描状态机（不再按行切分），支持单行与跨多行 `\[...\]` / `\(...\)`、夹在中文行内的 `$$...$$`、裸顶层 `\begin{cases/align/equation/...}` 环境，并安全兜底裸方括号公式（如 `[ \boxed{ ... } ]` / `[ R_{i2}=...\parallel... ]`），同时保护 Markdown 链接、引用、代码块与 GFM 表格列。
+  4. 为 `rehype-katex` 与全部 `katex.renderToString()` 启用 `{ strict: false, throwOnError: false }`，新增 `<InlineMathText>` 接入 `DataTable`、`ComparePanel`、`Callout`、`Timeline`、`QuizCard` 与 `FormulaBlock.note`。
+- 修复 `rendererHost.tsx` 中 `<Stack>` / `<Grid>` 递归渲染遗漏传递 `isStreaming`、`oriQuestion`、`imageSearchEnabled` 的问题。
+
+### Tested
+- 新增 `tests/v13Features.test.ts`（17 条用例），全量 **8 个测试套件、59 条用例全部通过**，双端 `typecheck` 0 报错。
+
 ## [1.2.0] - 2026-12-30
 
 ### Added

@@ -174,3 +174,33 @@
   - `解决这道题` 三张 `<FormulaBlock>`（`A_u`、`R_i`、`R_o`）完美恢复标准 KaTeX。
   - 真实 DeepSeek `电流并联负反馈和电压并联负反馈`（`deepseek-flash` + `High`）：实时思考计时（`深度思考中 · 31.4s` → `已深度思考 54.0s`），首次直连命中 **DeepSeek Search API `text_to_image`**（`rerankScore: 3`，含 CSDN 博客来源，6 张 `.webp` 本地缓存），界面渲染双真实电路图 + 图注 + `来源：CatalyzeX ↗` / `randomelectronicdreams.com ↗` + 灯箱放大预览。
   - 设置页「回答自动配图」面板、剪贴板 `Ctrl+V` 粘贴第 13 题原图预览均实机确认。
+
+
+---
+
+## 九、V1.3.0 迭代开发日志（2026-12-31）
+
+### 1. 迭代需求（来自 V1.2.0 验收反馈）
+1. Built-in 标准电路元件库（电压源、电流源、电阻、电容、电感、受控源、有源器件、逻辑门等），由前端高质量矢量绘制定型供 DeepSeek 声明式直接调用。
+2. 在输入框 `+` 上传菜单扩展支持的文档类型并明确列出格式。
+3. 增加通用标准图元库（系统/控制框图、常用符号/图例表、数电真值表）与软件内预览弹窗。
+4. 彻底排查并修复依然存在的数学公式乱码（如用户截图中的 `[ R_{i2}=R_6\parallel R_7\parallel r_{be} ]`、`[ \boxed{ A_u=\frac{u_o}{u_i}... } ]`）。
+5. 增加关闭页面后最小化到系统托盘在后台运行的设置选项。
+
+### 2. 核心实现与根因修复
+- **数学公式乱码 4 层根治**：
+  1. `streamingCompiler.ts`：`parseSafeLiteral()` 检测到字符串含 `\` 时跳过 `JSON.parse()` 快路径，直接交由保留 LaTeX 转义的递归下降 `parseString()` 处理，杜绝 `\frac`/`\beta`/`\text`/`\neq`/`\right` 变为 `\x0c`/`\x08`/`\x09`/`\x0d` 控制字符。
+  2. `RichBlocks.tsx`：`normalizeLatex()` 在 `.trim()` **之前**执行控制字符逆向恢复（单测实测发现先 `.trim()` 会裁掉 `\x0crac` 开头的 `\x0c`！），随后再剥离定界符与折叠误双转义命令。
+  3. `RichBlocks.tsx`：重写 `normalizeDisplayMath()` 为整文字符扫描状态机，解决此前按行 `split` 无法匹配跨行 `\[...\]` / `\(...\)` 的核心问题；支持夹杂中文的 `$$...$$` 与裸 `\begin{cases/align/...}`，并加入严格防误伤的裸方括号 `[ ... ]` 兜底转换（跳过代码块、行内反引号、Markdown 链接 `[x](y)` 与 `[1]` 引用）。
+  4. 全组件统一启用 `{ strict: false, throwOnError: false }` 并新增 `<InlineMathText>` 接入 `DataTable`、`ComparePanel`、`Callout`、`Timeline`、`QuizCard` 及 `FormulaBlock.note`。
+- **标准电路库（44 类）与通用标准库（12 类框图原语 + 6 套符号预设 + 真值表）**：
+  - 统一注册中心 `src/shared/ui-engine/symbolCatalog.ts`。
+  - 矢量引擎 `src/renderer/src/components/catalog/symbols/circuitSymbols.tsx`：二端元件按 `atan2` 旋转居中、电源与电表字符始终正立、三端 BJT/MOS/JFET 与运放/变压器/逻辑门严格对齐整数/半格网格，按 Z-Order 分层绘制，`IEC/IEEE` 一键切换。
+  - 新增 `BlockDiagram.tsx`（Dagre 自动布局 + `feedback` 底部/右侧正交避让 + 虚线 `groups`）、`SymbolTable.tsx`、`TruthTable.tsx` 及左侧栏「图元」浏览弹窗 `SymbolLibraryModal.tsx`。
+- **扩展文档解析 (`attachmentService.ts`)**：
+  - 引入 `xlsx`、`jszip`、`word-extractor`（补齐 `src/main/types/word-extractor.d.ts`），新增 `.xlsx/.xls/.xlsm/.ods`、`.pptx`（含演讲者备注）、`.odt/.odp`、`.doc`、`.epub`、`.rtf`、`.ipynb` 及大量文本/LaTeX/代码/HDL/SPICE 网表后缀；`.bmp` 经 `nativeImage` 转 PNG。
+- **系统托盘后台运行 (`src/main/index.ts`)**：
+  - 启用 `requestSingleInstanceLock()` 与 `second-instance` 唤醒；`electron-builder.yml` 增加 `asarUnpack` 释放物理图标路径；支持托盘左/双击显示、右键菜单、首次隐藏气泡提示，并在 `before-quit` / `updater:install` 时正确置位 `isQuitting = true`。
+
+### 3. 测试与构建验证
+- 新增 `tests/v13Features.test.ts`（17 条用例），测试首跑发现 `normalizeLatex` 先 `.trim()` 吞掉 `\x0c` 的 bug，立即修复后重跑：双端 `typecheck` 0 报错，全量 **8 个测试套件、59/59 条用例全部通过**。

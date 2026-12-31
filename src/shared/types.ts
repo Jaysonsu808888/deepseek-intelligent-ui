@@ -90,6 +90,7 @@ export interface AppSettings {
   theme: ThemeMode
   imageSearchEnabled: boolean
   imageSearchProvider: ImageSearchProvider
+  closeToTray: boolean
 }
 
 export interface ApiKeyStatus {

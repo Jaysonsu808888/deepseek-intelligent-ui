@@ -7,7 +7,13 @@ import katex from 'katex'
 import { AlertTriangle, CheckCircle2, Info, XCircle } from 'lucide-react'
 
 export function normalizeLatex(raw: string): string {
-  let s = (raw || '').trim()
+  // Recover historical control chars BEFORE trim() because trim() strips \x0c (\f), \x09 (\t), \x0d (\r)
+  let s = (raw || '')
+    .replace(/\x08([A-Za-z]+)/g, '\\b$1')
+    .replace(/\x0c([A-Za-z]+)/g, '\\f$1')
+    .replace(/\x09([A-Za-z]+)/g, '\\t$1')
+    .replace(/\x0d([A-Za-z]+)/g, '\\r$1')
+    .trim()
   if (s.startsWith('$$') && s.endsWith('$$') && s.length > 4) {
     s = s.slice(2, -2).trim()
   } else if (s.startsWith('\\[') && s.endsWith('\\]') && s.length > 4) {
@@ -23,57 +29,337 @@ export function normalizeLatex(raw: string): string {
   return s
 }
 
+const BARE_BRACKET_LATEX_CMD_RE =
+  /\\(?:frac|boxed|parallel|approx|cdot|times|sqrt|sum|int|left|right|beta|alpha|gamma|omega|pi|Delta|Sigma|text|dot|hat|bar|vec|quad|le|ge|neq|pm|mp|infty|partial|nabla|mathrm|mathbf)\b/
+
+const BARE_LATEX_ENV_RE =
+  /^\\begin\{(equation\*?|align\*?|gather\*?|multline\*?|cases)\}/
+
+function countPrecedingBackslashes(s: string, pos: number): number {
+  let count = 0
+  let p = pos - 1
+  while (p >= 0 && s[p] === '\\') {
+    count++
+    p--
+  }
+  return count
+}
+
+function isLineTableRow(src: string, pos: number): boolean {
+  const lineStart = src.lastIndexOf('\n', pos - 1) + 1
+  const nextNl = src.indexOf('\n', pos)
+  const lineEnd = nextNl === -1 ? src.length : nextNl
+  const trimmed = src.slice(lineStart, lineEnd).trim()
+  return trimmed.startsWith('|') && trimmed.endsWith('|') && trimmed.length >= 2
+}
+
+function appendDisplayBlock(out: string, inner: string): string {
+  const clean = inner.trim()
+  if (!clean) return out
+  let prefix = ''
+  if (out.length > 0 && !out.endsWith('\n\n')) {
+    prefix = out.endsWith('\n') ? '\n' : '\n\n'
+  }
+  return `${out}${prefix}$$\n${clean}\n$$\n\n`
+}
+
+function escapeTablePipe(inner: string): string {
+  return inner.replace(/\|/g, '\\vert ')
+}
+
+/**
+ * Whole-document math normalizer:
+ * - Preserves fenced code blocks (``` / ~~~) and inline backtick code spans untouched.
+ * - Converts single-line AND multi-line \[...\] and \(...\) into remark-math delimiters.
+ * - Normalizes inline/un-newlined $$...$$ blocks and bare top-level LaTeX environments.
+ * - Safely rescues bare `[ \boxed{...} ]` / `[ R_{i2}=...\parallel... ]` equations while
+ *   never touching Markdown links `[text](url)`, citations `[1]`, or checkboxes.
+ * - Escapes raw `|` inside inline math on GFM table rows so table columns stay intact.
+ */
 export function normalizeDisplayMath(markdown: string): string {
-  const lines = markdown.split(/\r?\n/)
-  let inFence = false
-  return lines
-    .map((line) => {
-      const trimmed = line.trim()
-      if (trimmed.startsWith('```')) {
-        inFence = !inFence
-        return line
-      }
-      if (inFence) return line
-      if (trimmed.startsWith('$$') && trimmed.endsWith('$$') && trimmed.length > 4) {
-        const inner = trimmed.slice(2, -2).trim()
-        return `\n$$\n${inner}\n$$\n`
-      }
-      if (trimmed.endsWith('$$') && trimmed.length > 2 && !trimmed.startsWith('$$')) {
-        const pos = line.lastIndexOf('$$')
-        return `${line.slice(0, pos).trimEnd()}\n$$\n`
-      }
-      if (trimmed.startsWith('$$') && trimmed.length > 2 && !trimmed.endsWith('$$')) {
-        return `$$\n${trimmed.slice(2).trimStart()}`
-      }
-      // Protect inline backtick code spans while converting \[...\] and \(...\)
-      const segments = line.split(/(`[^`]*`)/g)
-      return segments
-        .map((seg, idx) => {
-          if (idx % 2 === 1) return seg
-          const displayConverted = seg.replace(/\\\[([\s\S]*?)\\\]/g, (_m, inner: string) => {
-            return `\n$$\n${inner.trim()}\n$$\n`
-          })
-          let normalizedSeg = displayConverted.replace(/\\\(([\s\S]*?)\\\)/g, (_m, inner: string) => {
-            return `$${inner.trim()}$`
-          })
-          // Prevent raw `|` inside inline math `$...$` from breaking GFM table columns
-          if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
-            normalizedSeg = normalizedSeg.replace(/\$([^$]+)\$/g, (_m, inner: string) => {
-              return `$${inner.replace(/\|/g, '\\vert ')}$`
-            })
+  if (!markdown) return ''
+  const src = markdown.replace(/\r\n/g, '\n')
+  const len = src.length
+  let out = ''
+  let i = 0
+
+  while (i < len) {
+    // 1. Fenced code blocks at start of line (``` or ~~~)
+    if (i === 0 || src[i - 1] === '\n') {
+      const fenceStart = src.slice(i).match(/^( {0,3})(`{3,}|~{3,})/)
+      if (fenceStart) {
+        const fenceChar = fenceStart[2][0]
+        const fenceLen = fenceStart[2].length
+        const lineEnd = src.indexOf('\n', i)
+        if (lineEnd === -1) {
+          out += src.slice(i)
+          break
+        }
+        let cursor = lineEnd + 1
+        let closedEnd = len
+        const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*(?:\\n|$)`)
+        while (cursor < len) {
+          const nextNl = src.indexOf('\n', cursor)
+          const rowEnd = nextNl === -1 ? len : nextNl + 1
+          if (closeRe.test(src.slice(cursor, rowEnd))) {
+            closedEnd = rowEnd
+            break
           }
-          return normalizedSeg
-        })
-        .join('')
-    })
-    .join('\n')
+          cursor = rowEnd
+        }
+        out += src.slice(i, closedEnd)
+        i = closedEnd
+        continue
+      }
+    }
+
+    // 2. Inline code spans (supports arbitrary backtick run length)
+    if (src[i] === '`' && countPrecedingBackslashes(src, i) % 2 === 0) {
+      let ticks = 1
+      while (i + ticks < len && src[i + ticks] === '`') ticks++
+      const marker = '`'.repeat(ticks)
+      let search = i + ticks
+      let closeIdx = -1
+      while (search < len) {
+        const idx = src.indexOf(marker, search)
+        if (idx === -1) break
+        const beforeOk = idx === 0 || src[idx - 1] !== '`'
+        const afterOk = idx + ticks >= len || src[idx + ticks] !== '`'
+        if (beforeOk && afterOk) {
+          closeIdx = idx
+          break
+        }
+        search = idx + 1
+      }
+      if (closeIdx !== -1) {
+        out += src.slice(i, closeIdx + ticks)
+        i = closeIdx + ticks
+      } else {
+        out += marker
+        i += ticks
+      }
+      continue
+    }
+
+    // 3. Single-line and multi-line \[ ... \]
+    if (src[i] === '\\' && src[i + 1] === '[' && countPrecedingBackslashes(src, i) % 2 === 0) {
+      let closeIdx = -1
+      let p = i + 2
+      while (p < len - 1) {
+        if (src[p] === '\\' && src[p + 1] === ']' && countPrecedingBackslashes(src, p) % 2 === 0) {
+          closeIdx = p
+          break
+        }
+        p++
+      }
+      if (closeIdx !== -1) {
+        const inner = src.slice(i + 2, closeIdx)
+        if (isLineTableRow(src, i)) {
+          out += `$${escapeTablePipe(inner.replace(/\n/g, ' ').trim())}$`
+        } else {
+          out = appendDisplayBlock(out, inner)
+        }
+        i = closeIdx + 2
+        // Trim extra leading spaces immediately following a promoted display block
+        if (!isLineTableRow(src, Math.max(0, closeIdx))) {
+          while (i < len && (src[i] === ' ' || src[i] === '\t')) i++
+        }
+        continue
+      }
+    }
+
+    // 4. Single-line and multi-line \( ... \)
+    if (src[i] === '\\' && src[i + 1] === '(' && countPrecedingBackslashes(src, i) % 2 === 0) {
+      let closeIdx = -1
+      let p = i + 2
+      while (p < len - 1) {
+        if (src[p] === '\\' && src[p + 1] === ')' && countPrecedingBackslashes(src, p) % 2 === 0) {
+          closeIdx = p
+          break
+        }
+        p++
+      }
+      if (closeIdx !== -1) {
+        const inner = src.slice(i + 2, closeIdx).replace(/\n/g, ' ').trim()
+        out += `$${isLineTableRow(src, i) ? escapeTablePipe(inner) : inner}$`
+        i = closeIdx + 2
+        continue
+      }
+    }
+
+    // 5. $$ ... $$ display math blocks (including inline/un-newlined forms)
+    if (src[i] === '$' && src[i + 1] === '$' && countPrecedingBackslashes(src, i) % 2 === 0) {
+      let closeIdx = -1
+      let p = i + 2
+      while (p < len - 1) {
+        if (src[p] === '$' && src[p + 1] === '$' && countPrecedingBackslashes(src, p) % 2 === 0) {
+          closeIdx = p
+          break
+        }
+        p++
+      }
+      if (closeIdx !== -1) {
+        const inner = src.slice(i + 2, closeIdx)
+        if (isLineTableRow(src, i)) {
+          out += `$${escapeTablePipe(inner.replace(/\n/g, ' ').trim())}$`
+        } else {
+          out = appendDisplayBlock(out, inner)
+        }
+        i = closeIdx + 2
+        while (i < len && (src[i] === ' ' || src[i] === '\t')) i++
+        continue
+      }
+    }
+
+    // 6. Inline $ ... $ (preserve untouched, only escape raw `|` on GFM table rows)
+    if (src[i] === '$' && src[i + 1] !== '$' && countPrecedingBackslashes(src, i) % 2 === 0) {
+      let closeIdx = -1
+      let p = i + 1
+      while (p < len && src[p] !== '\n') {
+        if (src[p] === '$' && countPrecedingBackslashes(src, p) % 2 === 0) {
+          closeIdx = p
+          break
+        }
+        p++
+      }
+      if (closeIdx !== -1 && closeIdx > i + 1) {
+        const inner = src.slice(i + 1, closeIdx)
+        out += `$${isLineTableRow(src, i) ? escapeTablePipe(inner) : inner}$`
+        i = closeIdx + 1
+        continue
+      }
+    }
+
+    // 7. Bare top-level LaTeX environments (\begin{equation|align|gather|multline|cases}...\end{...})
+    if (src[i] === '\\' && src.startsWith('\\begin{', i) && countPrecedingBackslashes(src, i) % 2 === 0) {
+      const envMatch = src.slice(i).match(BARE_LATEX_ENV_RE)
+      if (envMatch) {
+        const envName = envMatch[1]
+        const endToken = `\\end{${envName}}`
+        const endIdx = src.indexOf(endToken, i + envMatch[0].length)
+        if (endIdx !== -1) {
+          const fullEnv = src.slice(i, endIdx + endToken.length)
+          out = appendDisplayBlock(out, fullEnv)
+          i = endIdx + endToken.length
+          while (i < len && (src[i] === ' ' || src[i] === '\t')) i++
+          continue
+        }
+      }
+    }
+
+    // 8. Rescue bare `[ \boxed{...} ]` / `[ R_{i2}=...\parallel... ]` equations
+    if (
+      src[i] === '[' &&
+      i + 1 < len &&
+      /[ \t\n]/.test(src[i + 1]) &&
+      countPrecedingBackslashes(src, i) % 2 === 0 &&
+      (i === 0 || src[i - 1] !== '!')
+    ) {
+      let depth = 1
+      let p = i + 1
+      let matched = -1
+      while (p < len) {
+        // Stop before crossing a blank line to avoid runaway matching
+        if (src[p] === '\n' && src[p + 1] === '\n') break
+        if (src[p] === '\\' && p + 1 < len) {
+          p += 2
+          continue
+        }
+        if (src[p] === '[') {
+          depth++
+        } else if (src[p] === ']') {
+          depth--
+          if (depth === 0) {
+            matched = p
+            break
+          }
+        }
+        p++
+      }
+      if (matched !== -1) {
+        const nextCh = src[matched + 1]
+        const inner = src.slice(i + 1, matched)
+        const isNotLinkOrRef = nextCh !== '(' && nextCh !== '['
+        if (isNotLinkOrRef && BARE_BRACKET_LATEX_CMD_RE.test(inner)) {
+          if (isLineTableRow(src, i)) {
+            out += `$${escapeTablePipe(inner.replace(/\n/g, ' ').trim())}$`
+          } else {
+            out = appendDisplayBlock(out, inner)
+          }
+          i = matched + 1
+          if (!isLineTableRow(src, Math.max(0, matched))) {
+            while (i < len && (src[i] === ' ' || src[i] === '\t')) i++
+          }
+          continue
+        }
+      }
+    }
+
+    out += src[i++]
+  }
+
+  return out
+}
+
+const INLINE_MATH_TOKEN_RE =
+  /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\$)([^\n$]+?)(?<!\\)\$(?!\$))/g
+
+/**
+ * Renders plain text mixed with inline or block LaTeX delimiters via KaTeX.
+ * Safe for table cells, callouts, quiz options, timeline entries, and formula notes.
+ */
+export const InlineMathText: React.FC<{ text: string; className?: string }> = ({
+  text,
+  className
+}) => {
+  if (!text) return null
+  if (!text.includes('$') && !text.includes('\\(') && !text.includes('\\[')) {
+    return className ? <span className={className}>{text}</span> : <>{text}</>
+  }
+
+  const parts: React.ReactNode[] = []
+  let lastIndex = 0
+  INLINE_MATH_TOKEN_RE.lastIndex = 0
+  let match: RegExpExecArray | null
+  let keyIdx = 0
+
+  while ((match = INLINE_MATH_TOKEN_RE.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push(<React.Fragment key={`t-${keyIdx++}`}>{text.slice(lastIndex, match.index)}</React.Fragment>)
+    }
+    const token = match[0]
+    const isDisplay = token.startsWith('$$') || token.startsWith('\\[')
+    const rawInner = isDisplay || token.startsWith('\\(') ? token.slice(2, -2) : token.slice(1, -1)
+    if (!rawInner.trim()) {
+      parts.push(<React.Fragment key={`r-${keyIdx++}`}>{token}</React.Fragment>)
+    } else {
+      const html = katex.renderToString(normalizeLatex(rawInner), {
+        displayMode: isDisplay,
+        strict: false,
+        throwOnError: false
+      })
+      parts.push(
+        <span
+          key={`m-${keyIdx++}`}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      )
+    }
+    lastIndex = match.index + token.length
+  }
+
+  if (lastIndex < text.length) {
+    parts.push(<React.Fragment key={`t-${keyIdx++}`}>{text.slice(lastIndex)}</React.Fragment>)
+  }
+
+  return className ? <span className={className}>{parts}</span> : <>{parts}</>
 }
 
 export const MarkdownBlock: React.FC<{ text: string }> = ({ text }) => (
   <div className="md-prose text-[14.5px] leading-[1.72] text-[var(--ink-primary)]">
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkMath]}
-      rehypePlugins={[rehypeKatex]}
+      rehypePlugins={[[rehypeKatex, { strict: false, throwOnError: false }]]}
       components={{
         table: ({ children }) => (
           <div className="my-3 overflow-x-auto rounded-xl border border-[var(--border-hairline)]">
@@ -123,13 +409,18 @@ export const FormulaBlock: React.FC<{
 }> = ({ title, latex, note }) => {
   const html = katex.renderToString(normalizeLatex(latex), {
     displayMode: true,
+    strict: false,
     throwOnError: false
   })
   return (
     <div className="my-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-3 text-[var(--ink-primary)]">
       {title && <div className="mb-1.5 text-[12px] font-medium text-[var(--ink-primary)]/85">{title}</div>}
       <div className="overflow-x-auto py-1 text-center" dangerouslySetInnerHTML={{ __html: html }} />
-      {note && <div className="mt-1.5 text-[12px] text-[var(--ink-secondary)]">{note}</div>}
+      {note && (
+        <div className="mt-1.5 text-[12px] text-[var(--ink-secondary)]">
+          <InlineMathText text={note} />
+        </div>
+      )}
     </div>
   )
 }
@@ -154,7 +445,11 @@ export const Callout: React.FC<{
         <Icon className="mt-0.5 h-4 w-4 shrink-0 opacity-85" />
         <div className="min-w-0 flex-1">
           {title && <div className="mb-1 font-semibold">{title}</div>}
-          {body && <div className="opacity-90">{body}</div>}
+          {body && (
+            <div className="opacity-90">
+              <InlineMathText text={body} />
+            </div>
+          )}
           {children}
         </div>
       </div>
@@ -174,7 +469,9 @@ export const QuizCard: React.FC<{
   return (
     <div className="my-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] p-4">
       <div className="text-[11.5px] font-semibold uppercase tracking-wide text-[var(--ink-secondary)]">随堂自测</div>
-      <div className="mt-1 text-[14px] font-semibold text-[var(--ink-primary)]">{question}</div>
+      <div className="mt-1 text-[14px] font-semibold text-[var(--ink-primary)]">
+        <InlineMathText text={question} />
+      </div>
       <div className="mt-3 space-y-2">
         {options.map((opt, idx) => {
           const text = typeof opt === 'string' ? opt : opt.text
@@ -198,7 +495,9 @@ export const QuizCard: React.FC<{
               <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-current text-[11px]">
                 {String.fromCharCode(65 + idx)}
               </span>
-              <span className="flex-1">{text}</span>
+              <span className="flex-1">
+                <InlineMathText text={text} />
+              </span>
               {selected !== null && idx === answerIndex && (
                 <CheckCircle2 className="h-4 w-4 text-[var(--ink-primary)]" />
               )}
@@ -212,7 +511,14 @@ export const QuizCard: React.FC<{
           <strong className="text-[var(--ink-primary)]">
             {isCorrect ? '回答正确。' : `正确答案是 ${String.fromCharCode(65 + answerIndex)}。`}
           </strong>
-          {explanation ? ` ${explanation}` : ''}
+          {explanation ? (
+            <>
+              {' '}
+              <InlineMathText text={explanation} />
+            </>
+          ) : (
+            ''
+          )}
         </div>
       )}
     </div>

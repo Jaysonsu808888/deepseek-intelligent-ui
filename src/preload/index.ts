@@ -58,12 +58,15 @@ export interface DeepSeekUIBridge {
 
   captureRectPng: (rect: CaptureRect, suggestedName?: string) => Promise<{ saved: boolean; path?: string }>
   saveFile: (filename: string, content: string) => Promise<{ saved: boolean; path?: string }>
-  pickAttachments: (mode?: 'image' | 'document' | 'any') => Promise<{ attachments: ChatAttachment[]; errors: string[] }>
+  pickAttachments: (mode?: 'image' | 'document' | 'code' | 'any') => Promise<{ attachments: ChatAttachment[]; errors: string[] }>
   parseAttachmentBytes: (payload: {
     name: string
     mimeType: string
     bytes: Uint8Array | ArrayBuffer
   }) => Promise<ChatAttachment>
+
+  onSettingsChanged: (handler: (settings: AppSettings) => void) => () => void
+  onNewChatRequested: (handler: () => void) => () => void
 }
 
 const bridge: DeepSeekUIBridge = {
@@ -116,7 +119,18 @@ const bridge: DeepSeekUIBridge = {
     ipcRenderer.invoke('export:capture-rect-png', rect, suggestedName),
   saveFile: (filename, content) => ipcRenderer.invoke('export:save-file', filename, content),
   pickAttachments: (mode = 'any') => ipcRenderer.invoke('attachments:pick', mode),
-  parseAttachmentBytes: (payload) => ipcRenderer.invoke('attachments:parse-bytes', payload)
+  parseAttachmentBytes: (payload) => ipcRenderer.invoke('attachments:parse-bytes', payload),
+
+  onSettingsChanged: (handler) => {
+    const listener = (_event: Electron.IpcRendererEvent, next: AppSettings) => handler(next)
+    ipcRenderer.on('settings:changed', listener)
+    return () => ipcRenderer.removeListener('settings:changed', listener)
+  },
+  onNewChatRequested: (handler) => {
+    const listener = () => handler()
+    ipcRenderer.on('app:new-chat', listener)
+    return () => ipcRenderer.removeListener('app:new-chat', listener)
+  }
 }
 
 contextBridge.exposeInMainWorld('deepseekUI', bridge)

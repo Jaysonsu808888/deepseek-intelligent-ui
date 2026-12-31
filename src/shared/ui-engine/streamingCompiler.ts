@@ -68,11 +68,14 @@ export function parseSafeLiteral(input: string): { ok: true; value: unknown } | 
   const s = input.trim()
   if (!s) return { ok: false, error: 'Empty literal' }
 
-  // Fast path: strict JSON
-  try {
-    return { ok: true, value: JSON.parse(s) }
-  } catch {
-    // Fall through to recursive-descent JS-literal parser
+  // Fast path: strict JSON (skip when backslashes appear so LaTeX escapes like \frac, \beta,
+  // \text, \neq, \right are not turned into control characters by JSON.parse)
+  if (!s.includes('\\')) {
+    try {
+      return { ok: true, value: JSON.parse(s) }
+    } catch {
+      // Fall through to recursive-descent JS-literal parser
+    }
   }
 
   let i = 0

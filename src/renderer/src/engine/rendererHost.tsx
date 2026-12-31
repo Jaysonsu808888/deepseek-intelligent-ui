@@ -2,6 +2,15 @@ import React from 'react'
 import type { AstNode, CompiledDocument } from '@shared/ui-engine/streamingCompiler'
 import { Flowchart, type FlowchartEdgeInput, type FlowchartNodeInput } from '@renderer/components/catalog/Flowchart'
 import { CircuitDiagram, type CircuitElementInput } from '@renderer/components/catalog/CircuitDiagram'
+import {
+  BlockDiagram,
+  type BlockEdgeInput,
+  type BlockGroupInput,
+  type BlockNodeInput
+} from '@renderer/components/catalog/BlockDiagram'
+import { SymbolTable } from '@renderer/components/catalog/SymbolTable'
+import { TruthTable } from '@renderer/components/catalog/TruthTable'
+import type { SymbolTableEntry, SymbolTablePreset } from '@shared/ui-engine/symbolCatalog'
 import { WaveformChart, type WaveformMarkerDef, type WaveformSeriesDef } from '@renderer/components/catalog/WaveformChart'
 import { ComparePanel, DataTable, type CompareColumn } from '@renderer/components/catalog/ComparePanel'
 import { Timeline, type TimelineItem } from '@renderer/components/catalog/Timeline'
@@ -99,7 +108,42 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                 subtitle={p.subtitle as string | undefined}
                 cols={p.cols as number | undefined}
                 rows={p.rows as number | undefined}
+                symbolStyle={(p.symbolStyle as 'iec' | 'ieee') || 'iec'}
                 elements={p.elements as CircuitElementInput[]}
+              />
+            )
+          case 'BlockDiagram':
+            return (
+              <BlockDiagram
+                key={`bd-${idx}`}
+                title={p.title as string | undefined}
+                subtitle={p.subtitle as string | undefined}
+                direction={(p.direction as 'LR' | 'TB') || 'LR'}
+                nodes={p.nodes as BlockNodeInput[]}
+                edges={(p.edges as BlockEdgeInput[]) || []}
+                groups={(p.groups as BlockGroupInput[]) || []}
+              />
+            )
+          case 'SymbolTable':
+            return (
+              <SymbolTable
+                key={`stbl-${idx}`}
+                title={p.title as string | undefined}
+                preset={p.preset as SymbolTablePreset | undefined}
+                columns={p.columns as number | undefined}
+                items={p.items as SymbolTableEntry[] | undefined}
+              />
+            )
+          case 'TruthTable':
+            return (
+              <TruthTable
+                key={`tt-${idx}`}
+                title={p.title as string | undefined}
+                inputs={p.inputs as string[]}
+                outputs={p.outputs as string[]}
+                rows={p.rows as Array<Array<string | number>>}
+                expression={p.expression as string | undefined}
+                note={p.note as string | undefined}
               />
             )
           case 'ComparePanel':
@@ -269,6 +313,9 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                     state={state}
                     computed={computed}
                     isDark={isDark}
+                    isStreaming={isStreaming}
+                    oriQuestion={oriQuestion}
+                    imageSearchEnabled={imageSearchEnabled}
                     onSetState={onSetState}
                   />
                 )}
@@ -298,6 +345,9 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                       state={state}
                       computed={computed}
                       isDark={isDark}
+                      isStreaming={isStreaming}
+                      oriQuestion={oriQuestion}
+                      imageSearchEnabled={imageSearchEnabled}
                       onSetState={onSetState}
                     />
                   )}
