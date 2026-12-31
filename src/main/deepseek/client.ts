@@ -339,3 +339,148 @@ export async function fetchDeepSeekBalance(
     }
   }
 }
+
+const GENERIC_TITLE_SET = new Set([
+  '解决这道题',
+  '解答这道题',
+  '分析这张图',
+  '分析图片',
+  '看图解题',
+  '解题',
+  '这道题',
+  '请解答',
+  '新对话',
+  '你好',
+  '帮我看看',
+  '问题解答'
+])
+
+export function sanitizeGeneratedTitle(raw: string): string {
+  if (!raw || typeof raw !== 'string') return ''
+  const lines = raw
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  let s = lines[0] || ''
+  let prev = ''
+  while (s !== prev) {
+    prev = s
+    s = s
+      .replace(/^[#*`"'“”‘’「」『』《》〈〉【】\[\]()（）\s]+/, '')
+      .replace(/^(?:对话标题|标题|总结|主题|Title)\s*[:：]\s*/i, '')
+      .replace(/[。！？.!?，,；;：:、#*`"'“”‘’「」『』《》〈〉【】\[\]()（）\s]+$/g, '')
+  }
+  s = s.replace(/\s+/g, ' ').trim()
+
+  if (s.length > 24) {
+    s = s.slice(0, 24).replace(/[。！？.!?，,；;：:、\s]+$/g, '').trim()
+  }
+  if (s.length < 2) return ''
+  if (GENERIC_TITLE_SET.has(s)) return ''
+  return s
+}
+
+export interface GenerateConversationTitleParams {
+  apiKey: string
+  baseUrl?: string
+  userText: string
+  assistantContent: string
+  attachmentNames?: string[]
+  fetchImpl?: typeof fetch
+}
+
+export interface GenerateConversationTitleResult {
+  ok: boolean
+  title?: string
+  error?: string
+}
+
+function stripRawMarkupForTitle(content: string): string {
+  return (content || '')
+    .replace(/<SvgView[\s\S]*?<\/SvgView>/gi, '[矢量图]')
+    .replace(/<HtmlView[\s\S]*?<\/HtmlView>/gi, '[交互图]')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export async function generateConversationTitle(
+  params: GenerateConversationTitleParams
+): Promise<GenerateConversationTitleResult> {
+  const apiKey = (params.apiKey || '').trim()
+  if (!apiKey) {
+    return { ok: false, error: '尚未配置 API Key' }
+  }
+  const fetchFn = params.fetchImpl ?? fetch
+  const url = `${normalizeBaseUrl(params.baseUrl)}/chat/completions`
+
+  const userSnippet = (params.userText || '').trim().slice(0, 300)
+  const assistantSnippet = stripRawMarkupForTitle(params.assistantContent || '').slice(0, 1200)
+  const attachHint =
+    params.attachmentNames && params.attachmentNames.length > 0
+      ? `\n附件：${params.attachmentNames.slice(0, 5).join('、')}`
+      : ''
+
+  if (!userSnippet && !assistantSnippet) {
+    return { ok: false, error: '缺少用于总结的对话内容' }
+  }
+
+  const messages = [
+    {
+      role: 'system' as const,
+      content:
+        '请根据下面的首轮问答，生成一个简洁、准确的中文对话标题（6到14个字，最多20字）。直接输出标题本身，不要加引号、书名号、前缀或句末标点；禁止输出“解决这道题”“分析这张图”等泛化标题。'
+    },
+    {
+      role: 'user' as const,
+      content: `用户提问：${userSnippet || '（见附件）'}${attachHint}\n\n助手回答摘要：${assistantSnippet}`
+    }
+  ]
+
+  const callApi = async (includeThinking: boolean): Promise<Response> => {
+    const body: Record<string, unknown> = {
+      model: 'deepseek-flash',
+      messages,
+      stream: false,
+      max_tokens: 48,
+      temperature: 0.3
+    }
+    if (includeThinking) {
+      body.thinking = { type: 'disabled' }
+    }
+    return fetchFn(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`
+      },
+      body: JSON.stringify(body)
+    })
+  }
+
+  try {
+    let response = await callApi(true)
+    if (response.status === 400) {
+      response = await callApi(false)
+    }
+    if (!response.ok) {
+      const rawBody = await response.text().catch(() => '')
+      const classified = classifyHttpError(response.status, rawBody)
+      return { ok: false, error: classified.message }
+    }
+    const data = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string | null } }>
+    }
+    const rawContent = data?.choices?.[0]?.message?.content || ''
+    const title = sanitizeGeneratedTitle(rawContent)
+    if (!title) {
+      return { ok: false, error: '模型返回的标题无效或过于泛化' }
+    }
+    return { ok: true, title }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : '标题总结请求失败'
+    }
+  }
+}

@@ -7,6 +7,7 @@ import {
   Image as ImageIcon,
   KeyRound,
   LayoutGrid,
+  Loader2,
   MessageSquare,
   MessageSquarePlus,
   PanelLeft,
@@ -15,6 +16,7 @@ import {
   Plus,
   RefreshCw,
   Settings,
+  Sparkles,
   Square,
   Trash2,
   Upload,
@@ -67,6 +69,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   telemetryEnabled: false,
   feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
   theme: 'light',
+  pageZoom: 100,
   imageSearchEnabled: true,
   imageSearchProvider: 'auto',
   closeToTray: false,
@@ -161,6 +164,7 @@ export default function App() {
   const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [editingConvId, setEditingConvId] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState('')
+  const [summarizingConvIds, setSummarizingConvIds] = useState<Set<string>>(() => new Set())
 
   const [streamingReqId, setStreamingReqId] = useState<string | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -180,6 +184,11 @@ export default function App() {
   const attachMenuRef = useRef<HTMLDivElement | null>(null)
   const dragDepthRef = useRef(0)
   const skipBlurSaveRef = useRef(false)
+  const summarizingInFlightRef = useRef<Set<string>>(new Set())
+  const summarizeTitleRef = useRef<
+    (convId: string, force?: boolean, assistantContentOverride?: string) => Promise<void>
+  >(async () => undefined)
+  const saveSettingsRef = useRef<(patch: Partial<AppSettings>) => Promise<void>>(async () => undefined)
 
   conversationsRef.current = conversations
   activeConvIdRef.current = activeConvId
@@ -240,6 +249,109 @@ export default function App() {
       setBalanceLoading(false)
     }
   }, [])
+
+  const handleSaveSettings = useCallback(async (patch: Partial<AppSettings>) => {
+    const next = await window.deepseekUI.saveSettings(patch)
+    setSettings({ ...DEFAULT_SETTINGS, ...next })
+    if (patch.telemetryEnabled) {
+      initRendererSentry(true)
+    }
+  }, [])
+  saveSettingsRef.current = handleSaveSettings
+
+  const summarizeConversationTitleAsync = useCallback(
+    async (convId: string, force = false, assistantContentOverride?: string) => {
+      if (summarizingInFlightRef.current.has(convId)) return
+      const conv = conversationsRef.current.find((c) => c.id === convId)
+      if (!conv || conv.isDemo) return
+      if (conv.titleSource === 'user') {
+        if (force) showToast('该对话已手动重命名，不自动覆盖标题')
+        return
+      }
+      if (!force && conv.titleSource === 'ai') return
+
+      const firstUser = conv.messages.find((m) => m.role === 'user')
+      const firstAssistant = conv.messages.find(
+        (m) => m.role === 'assistant' && (assistantContentOverride || (m.status === 'done' && m.content.trim()))
+      )
+      const assistantContent = (assistantContentOverride ?? firstAssistant?.content ?? '').trim()
+      if (!firstUser && !assistantContent) {
+        if (force) showToast('暂无可用于总结的已完成回答')
+        return
+      }
+      if (!assistantContent) {
+        if (force) showToast('请等待回答完成后再总结标题')
+        return
+      }
+
+      summarizingInFlightRef.current.add(convId)
+      setSummarizingConvIds((prev) => {
+        const next = new Set(prev)
+        next.add(convId)
+        return next
+      })
+
+      try {
+        const res = await window.deepseekUI.summarizeConversationTitle({
+          userText: firstUser?.content || '',
+          assistantContent,
+          attachmentNames: firstUser?.attachments?.map((a) => a.name)
+        })
+        if (!res.ok || !res.title) {
+          if (force) showToast(res.error || 'AI 总结标题失败')
+          return
+        }
+        setConversations((prev) => {
+          const target = prev.find((c) => c.id === convId)
+          if (!target || target.titleSource === 'user') return prev
+          const next = prev.map((c) =>
+            c.id === convId
+              ? { ...c, title: res.title!, titleSource: 'ai' as const, updatedAt: Date.now() }
+              : c
+          )
+          schedulePersistConversations(next, activeConvIdRef.current)
+          return next
+        })
+        if (force) showToast(`已更新标题：${res.title}`)
+      } catch {
+        if (force) showToast('AI 总结标题失败，请稍后重试')
+      } finally {
+        summarizingInFlightRef.current.delete(convId)
+        setSummarizingConvIds((prev) => {
+          const next = new Set(prev)
+          next.delete(convId)
+          return next
+        })
+      }
+    },
+    [schedulePersistConversations, showToast]
+  )
+  summarizeTitleRef.current = summarizeConversationTitleAsync
+
+  // Global keyboard shortcuts for page zoom (Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      const curr = settingsRef.current.pageZoom ?? 100
+      let next: number | null = null
+      if (e.key === '=' || e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') {
+        next = Math.min(150, Math.round((curr + 5) / 5) * 5)
+      } else if (e.key === '-' || e.key === '_' || e.code === 'Minus' || e.code === 'NumpadSubtract') {
+        next = Math.max(75, Math.round((curr - 5) / 5) * 5)
+      } else if (e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') {
+        next = 100
+      }
+      if (next !== null) {
+        e.preventDefault()
+        if (next !== curr || e.key === '0' || e.code === 'Digit0' || e.code === 'Numpad0') {
+          void saveSettingsRef.current({ pageZoom: next })
+          showToast(`页面缩放：${next}%`)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [showToast])
 
   const mutateAssistantMessage = useCallback(
     (
@@ -439,20 +551,34 @@ export default function App() {
         streamMetaRef.current.delete(ev.requestId)
         setStreamingReqId((curr) => (curr === ev.requestId ? null : curr))
         if (meta.isRepair) {
-          mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
-            ...m,
-            status: 'done',
-            statusNote: undefined,
-            degraded: true,
-            diagnostics: [
-              ...(m.diagnostics || []),
-              {
-                code: 'REPAIR_FAILED',
-                severity: 'warning',
-                message: `自修复请求未成功：${ev.message}，已降级为纯文本展示`
-              }
-            ]
-          }))
+          let fallbackContent = ''
+          mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => {
+            fallbackContent = m.content
+            return {
+              ...m,
+              status: 'done',
+              statusNote: undefined,
+              degraded: true,
+              diagnostics: [
+                ...(m.diagnostics || []),
+                {
+                  code: 'REPAIR_FAILED',
+                  severity: 'warning',
+                  message: `自修复请求未成功：${ev.message}，已降级为纯文本展示`
+                }
+              ]
+            }
+          })
+          const targetConv = conversationsRef.current.find((c) => c.id === meta.conversationId)
+          if (
+            targetConv &&
+            !targetConv.isDemo &&
+            targetConv.titleSource !== 'user' &&
+            targetConv.titleSource !== 'ai' &&
+            targetConv.messages.filter((m) => m.role === 'assistant').length <= 1
+          ) {
+            void summarizeTitleRef.current(meta.conversationId, false, fallbackContent)
+          }
           return
         }
         mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
@@ -489,28 +615,42 @@ export default function App() {
 
         if (meta.isRepair) {
           const stillBroken = compiled.hasBlockingErrors
-          mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
-            ...m,
-            content: stillBroken ? m.content : meta.rawContent,
-            elapsedMs: (m.elapsedMs || 0) + ev.elapsedMs,
-            status: 'done',
-            statusNote: undefined,
-            repaired: !stillBroken,
-            degraded: stillBroken,
-            diagnostics: [
-              ...(m.diagnostics || []),
-              ...compiled.diagnostics,
-              ...(stillBroken
-                ? [
-                    {
-                      code: 'REPAIR_FAILED' as const,
-                      severity: 'error' as const,
-                      message: '1 轮自修复后仍存在校验错误，已自动降级为纯文字 Markdown'
-                    }
-                  ]
-                : [])
-            ]
-          }))
+          let finalContent = meta.rawContent
+          mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => {
+            finalContent = stillBroken ? m.content : meta.rawContent
+            return {
+              ...m,
+              content: finalContent,
+              elapsedMs: (m.elapsedMs || 0) + ev.elapsedMs,
+              status: 'done',
+              statusNote: undefined,
+              repaired: !stillBroken,
+              degraded: stillBroken,
+              diagnostics: [
+                ...(m.diagnostics || []),
+                ...compiled.diagnostics,
+                ...(stillBroken
+                  ? [
+                      {
+                        code: 'REPAIR_FAILED' as const,
+                        severity: 'error' as const,
+                        message: '1 轮自修复后仍存在校验错误，已自动降级为纯文字 Markdown'
+                      }
+                    ]
+                  : [])
+              ]
+            }
+          })
+          const targetConv = conversationsRef.current.find((c) => c.id === meta.conversationId)
+          if (
+            targetConv &&
+            !targetConv.isDemo &&
+            targetConv.titleSource !== 'user' &&
+            targetConv.titleSource !== 'ai' &&
+            targetConv.messages.filter((m) => m.role === 'assistant').length <= 1
+          ) {
+            void summarizeTitleRef.current(meta.conversationId, false, finalContent)
+          }
           return
         }
 
@@ -524,6 +664,16 @@ export default function App() {
           statusNote: undefined,
           diagnostics: compiled.diagnostics
         }))
+        const targetConv = conversationsRef.current.find((c) => c.id === meta.conversationId)
+        if (
+          targetConv &&
+          !targetConv.isDemo &&
+          targetConv.titleSource !== 'user' &&
+          targetConv.titleSource !== 'ai' &&
+          targetConv.messages.filter((m) => m.role === 'assistant').length <= 1
+        ) {
+          void summarizeTitleRef.current(meta.conversationId, false, meta.rawContent)
+        }
       }
     })
 
@@ -572,14 +722,6 @@ export default function App() {
     []
   )
 
-  const handleSaveSettings = async (patch: Partial<AppSettings>) => {
-    const next = await window.deepseekUI.saveSettings(patch)
-    setSettings({ ...DEFAULT_SETTINGS, ...next })
-    if (patch.telemetryEnabled) {
-      initRendererSentry(true)
-    }
-  }
-
   const handleNewChat = () => {
     setActiveConvId(null)
     setInput('')
@@ -624,7 +766,9 @@ export default function App() {
       const existing = prev.find((c) => c.id === convId)
       if (!existing || existing.title === trimmed) return prev
       const next = prev.map((c) =>
-        c.id === convId ? { ...c, title: trimmed.slice(0, 60), updatedAt: Date.now() } : c
+        c.id === convId
+          ? { ...c, title: trimmed.slice(0, 60), titleSource: 'user' as const, updatedAt: Date.now() }
+          : c
       )
       schedulePersistConversations(next, activeConvIdRef.current)
       return next
@@ -783,6 +927,7 @@ export default function App() {
       const newConv: Conversation = {
         id: `conv-${now}`,
         title: titleSeed.slice(0, 26),
+        titleSource: 'seed',
         createdAt: now,
         updatedAt: now,
         messages: [userMsg, assistantMsg]
@@ -1014,6 +1159,25 @@ export default function App() {
                 {conversations.map((conv) => {
                   const active = conv.id === activeConvId
                   const isEditing = editingConvId === conv.id
+                  const activeAssistant = conv.messages.find(
+                    (m) =>
+                      m.role === 'assistant' &&
+                      (m.status === 'streaming' ||
+                        m.status === 'retrying' ||
+                        m.status === 'repairing')
+                  )
+                  const isSummarizing = summarizingConvIds.has(conv.id)
+                  const statusLabel = activeAssistant
+                    ? activeAssistant.status === 'retrying'
+                      ? '重试中'
+                      : activeAssistant.status === 'repairing'
+                        ? '修复中'
+                        : activeAssistant.content.trim().length === 0
+                          ? '思考中'
+                          : '生成中'
+                    : isSummarizing
+                      ? '总结中'
+                      : null
                   return (
                     <li key={conv.id}>
                       <div
@@ -1025,14 +1189,21 @@ export default function App() {
                         onKeyDown={(e) => {
                           if (!isEditing && e.key === 'Enter') setActiveConvId(conv.id)
                         }}
-                        className={`group flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-[12.5px] transition-colors ${
+                        className={`group flex cursor-pointer items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-[12.5px] transition-colors ${
                           active
                             ? 'bg-[var(--bg-hover)] font-medium text-[var(--ink-primary)]'
                             : 'text-[var(--ink-primary)] opacity-85 hover:bg-[var(--bg-hover)] hover:opacity-100'
                         }`}
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
-                          <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)]" />
+                          {activeAssistant ? (
+                            <Loader2
+                              className="h-3.5 w-3.5 shrink-0 animate-spin text-blue-500 dark:text-blue-400"
+                              aria-label={statusLabel || '思考中'}
+                            />
+                          ) : (
+                            <MessageSquare className="h-3.5 w-3.5 shrink-0 text-[var(--ink-secondary)]" />
+                          )}
                           {isEditing ? (
                             <input
                               type="text"
@@ -1063,8 +1234,33 @@ export default function App() {
                             </span>
                           )}
                         </span>
+                        {!isEditing && statusLabel && (
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium leading-none ${
+                              activeAssistant
+                                ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-300'
+                                : 'bg-[var(--bg-subtle)] text-[var(--ink-secondary)]'
+                            } ${!activeAssistant ? 'group-hover:hidden' : ''}`}
+                          >
+                            {statusLabel}
+                          </span>
+                        )}
                         {!isEditing && (
-                          <span className="ml-1 hidden shrink-0 items-center gap-0.5 group-hover:flex">
+                          <span className="ml-0.5 hidden shrink-0 items-center gap-0.5 group-hover:flex">
+                            {!conv.isDemo && !activeAssistant && conv.titleSource !== 'user' && (
+                              <button
+                                type="button"
+                                disabled={isSummarizing}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  void summarizeConversationTitleAsync(conv.id, true)
+                                }}
+                                className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-main)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                                title="AI 重新总结标题"
+                              >
+                                <Sparkles className={`h-3 w-3 ${isSummarizing ? 'animate-pulse' : ''}`} />
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={(e) => startRename(conv, e)}

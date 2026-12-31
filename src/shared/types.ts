@@ -75,6 +75,7 @@ export interface ChatMessage {
 export interface Conversation {
   id: string
   title: string
+  titleSource?: 'seed' | 'ai' | 'user'
   createdAt: number
   updatedAt: number
   messages: ChatMessage[]
@@ -89,6 +90,7 @@ export interface AppSettings {
   telemetryEnabled: boolean
   feedbackRelayUrl: string
   theme: ThemeMode
+  pageZoom: number
   imageSearchEnabled: boolean
   imageSearchProvider: ImageSearchProvider
   closeToTray: boolean

@@ -219,3 +219,25 @@
 - **三态关闭行为 (`closeBehavior: 'ask' | 'tray' | 'exit'`)**：保留 `closeToTray` 兼容老数据，在 `store.ts` 读写两处自动同步并平滑迁移；`main/index.ts` 新增 `hideToTray()`、`app:confirm-close-action` 与托盘右键「关闭窗口行为」单选子菜单；新增深浅主题自适应 `<CloseConfirmModal>`（支持 `Esc`/`Enter`）。
 - **共地总线自动合并 (`normalizeCircuitGroundBus`)**：按 `(rowY, label)` 分簇，遇 `transformer` 或同底行水平元件自动断簇保隔离；同簇 ≥ 2 个接地合并为 1 条水平总线 + T 形实心 `node` + 1 个居中 `ground`（优先对齐距中点最近的支路）。
 - **紧凑自适应布局与大图浏览 (`computeCircuitLayout`)**：抛弃未使用的 `cols`/`rows` 死白，对多列空白间隔自适应压缩（级间大空隙 `68~90px`、竖直二端元件跨度 `86~116px`）；全部三端/多端器件引脚改用 `toPx()` 动态对齐；统一抬升标签字号至 `15px`/`15.5px`、线宽至 `2.0/2.15/2.4`，并新增全屏矢量灯箱（`适应 / 100% / 125% / 150%`）。
+
+---
+
+## 十一、V1.6.0 迭代开发日志（2026-12-31）
+
+### 1. 迭代需求（来自 V1.4.0 验收反馈）
+1. 模型思考/生成时，左侧边栏要有加载提示。
+2. 左侧栏对话标题改由模型总结返回，避免出现多个「解决这道题」或截断的长提问。
+3. 设置页提供可调的页面缩放（并支持快捷键）。
+4. `<Callout>` / 正文中的裸角标与并联写法（如 `r_ce`、`R_o = R_8 // r_ce`、`R_o = R_8`）需要正确显示。
+
+### 2. 核心实现与关键决策
+- **侧边栏实时加载与状态徽标 (`App.tsx`)**：依据对应对话中 assistant 消息的 `status`（`streaming`/`retrying`/`repairing`）与 `content` 是否为空，切换 `Loader2` 旋转图标与 `思考中` / `生成中` / `重试中` / `修复中` 状态标签；标题总结中显示 `总结中`。
+- **AI 标题总结 (`client.ts`, `index.ts`, `preload/index.ts`, `App.tsx`)**：
+  - 使用 `deepseek-flash`、`stream: false`、`max_tokens: 48`、`temperature: 0.3`、`thinking: { type: 'disabled' }`；若 HTTP 400 则自动省略 `thinking` 重试一次。
+  - 发送前剔除 `<SvgView>`/`<HtmlView>` 原始标签并限长（用户 300 字、回答 1200 字）；通过 `sanitizeGeneratedTitle()` 清洗前缀、引号、书名号与句末标点（先联合剥离末尾标点与引号/书名号，修复 `《...》。` 残余右书名号问题），拒绝泛化词并限长 24 字。
+  - 引入 `titleSource: 'seed' | 'ai' | 'user'` 保护手动命名不被覆盖，并通过 `summarizingInFlightRef` 防重入；悬停提供 `Sparkles` 按钮手动重总结旧会话。
+- **页面缩放 (`store.ts`, `index.ts`, `SettingsModal.tsx`, `App.tsx`)**：`clampPageZoom()` 限幅 `75%–150%`、步长 `5%`；主进程 `applyPageZoom()` 在 `ready-to-show`、`did-finish-load` 与 `store:save-settings` 时调用 `webContents.setZoomFactor()`；渲染端监听 `Ctrl + =/+/-/0`。
+- **裸角标/并联符号/科学计数法自动升格 (`RichBlocks.tsx`)**：新增 `promoteBareMathScripts()`，先占位保护行内反引号、Markdown 链接目标与 URL，再按「等式/并联链 → 独立工程下标（排除常见编程词）→ 科学计数/上标」顺序升格并占位防重复包裹；同时接入 `normalizeDisplayMath()` 与 `<InlineMathText>`（含提前放行含 `_` / `^` 的快速路径）。
+
+### 3. 测试与构建验证
+- 新增 `tests/v16Features.test.ts`（8 条用例），双端 `typecheck` 0 报错，全量 **10 个测试套件、76/76 条用例全部通过**，生产构建成功。

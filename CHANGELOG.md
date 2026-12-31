@@ -4,6 +4,27 @@ All notable changes to **Deepseek Intelligent UI** will be documented in this fi
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-31
+
+### Added
+- **侧边栏实时加载与状态提示**：模型处于思考、生成、重试或自修复阶段时，左侧栏对应对话项的图标替换为旋转蓝色 `Loader2`，并实时显示状态徽标（`思考中` / `生成中` / `重试中` / `修复中`）；AI 总结标题期间显示 `总结中` 徽标。
+- **AI 自动总结对话标题**：
+  - 主进程新增 `generateConversationTitle()` 与 `deepseek:summarize-title` IPC，首轮回答完成后自动调用 `deepseek-flash`（`stream: false`、`max_tokens: 48`、`temperature: 0.3`、`thinking: { type: 'disabled' }`，遇 HTTP 400 自动回退去掉 `thinking` 重试一次）生成 6–14 字简洁中文标题。
+  - 自动剔除 `<SvgView>` / `<HtmlView>` 原始代码并截断长文；清洗引号、书名号、前缀与句末标点，拦截「解决这道题」「分析这张图」等泛化标题。
+  - 新增 `titleSource: 'seed' | 'ai' | 'user'` 字段，永不覆盖用户手动重命名的标题；侧边栏非演示历史项悬停新增 `✨` 按钮（「AI 重新总结标题」），支持随时重新总结旧会话标题。
+- **可调页面缩放（`pageZoom`）**：
+  - 「设置 → 外观主题」下方新增「页面缩放」控制区：支持百分比读数、`−` / `+` 微调、滑块（`75%–150%`，步长 `5%`）、`重置` 及 5 档快捷预设（`85%` / `100%` / `110%` / `125%` / `140%`），通过主进程 `webContents.setZoomFactor()` 即时生效并持久化。
+  - 支持全局快捷键 `Ctrl + =` / `Ctrl + +`（放大 5%）、`Ctrl + -`（缩小 5%）、`Ctrl + 0`（重置 100%），并弹出 Toast 提示。
+
+### Fixed
+- **裸工程角标、并联符号与科学计数法正确渲染**：
+  - 在 `RichBlocks.tsx` 新增 `promoteBareMathScripts()`，自动识别纯文本中的裸工程角标（如 `r_ce`、`R_L'`、`V_CC`、`g_m`）、并联等式链（如 `R_o = R_8 // r_ce`、`R_8 || R_L` 转为 `\parallel`）及科学计数/上标（`10^4`、`10^{-3}`、`10^-6`、`s^2`），并同时接入 `normalizeDisplayMath()` 与 `<InlineMathText>`（覆盖 `<Callout>`、`<FormulaBlock note>`、`<DataTable>`、`<ComparePanel>`、`<Timeline>`、`<QuizCard>` 等全部组件）。
+  - 严格保护 URL、Markdown 链接目标、行内反引号代码、围栏代码块与常见 `snake_case` 编程标识符（如 `view_state`、`api_key`、`close_to_tray`、`a_id`、`x_pos`、`foo_bar_baz`）。
+  - 同步在系统提示词中提醒模型在 `<Callout>`、`<FormulaBlock note>` 与表格内同样使用标准 `$...$` 格式。
+
+### Tested
+- 新增 `tests/v16Features.test.ts`（8 条用例，覆盖截图 1 原文 `<Callout>` 渲染、并联链与科学计数法、代码标识符零误伤、标题清洗与 HTTP 400 重试、`clampPageZoom` 与设置页缩放交互），全量 **10 个测试套件、76 条用例全部通过**，双端 `typecheck` 0 报错。
+
 ## [1.4.0] - 2026-12-31
 
 ### Added

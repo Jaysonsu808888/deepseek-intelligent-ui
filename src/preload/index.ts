@@ -40,6 +40,11 @@ export interface DeepSeekUIBridge {
 
   getBalance: (baseUrl?: string) => Promise<UserBalanceResponse>
   testConnection: (testKey?: string, baseUrl?: string) => Promise<UserBalanceResponse>
+  summarizeConversationTitle: (payload: {
+    userText: string
+    assistantContent: string
+    attachmentNames?: string[]
+  }) => Promise<{ ok: boolean; title?: string; error?: string }>
 
   startStream: (req: StreamChatRequest) => Promise<{ accepted: boolean }>
   abortStream: (requestId: string) => Promise<boolean>
@@ -93,6 +98,7 @@ const bridge: DeepSeekUIBridge = {
 
   getBalance: (baseUrl) => ipcRenderer.invoke('deepseek:balance', baseUrl),
   testConnection: (testKey, baseUrl) => ipcRenderer.invoke('deepseek:test-connection', testKey, baseUrl),
+  summarizeConversationTitle: (payload) => ipcRenderer.invoke('deepseek:summarize-title', payload),
 
   startStream: (req) => ipcRenderer.invoke('deepseek:stream-start', req),
   abortStream: (requestId) => ipcRenderer.invoke('deepseek:stream-abort', requestId),

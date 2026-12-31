@@ -6,6 +6,13 @@ import type { AppSettings, Conversation, PersistedState } from '@shared/types'
 
 const STATE_FILENAME = 'state.json'
 
+export function clampPageZoom(val: unknown): number {
+  const num = typeof val === 'number' ? val : Number(val)
+  if (!Number.isFinite(num)) return 100
+  const clamped = Math.min(150, Math.max(75, num))
+  return Math.round(clamped / 5) * 5
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   baseUrl: APP_CONFIG.defaultBaseUrl,
   model: 'deepseek-flash',
@@ -14,6 +21,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   telemetryEnabled: false,
   feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
   theme: 'light',
+  pageZoom: 100,
   imageSearchEnabled: true,
   imageSearchProvider: 'auto',
   closeToTray: false,
@@ -53,6 +61,7 @@ export function loadPersistedState(): PersistedState {
       settings: {
         ...DEFAULT_SETTINGS,
         ...rawSettings,
+        pageZoom: clampPageZoom(rawSettings.pageZoom),
         closeBehavior: resolvedCloseBehavior,
         closeToTray: resolvedCloseBehavior === 'tray'
       },
@@ -85,6 +94,7 @@ export function updateSettings(patch: Partial<AppSettings>): AppSettings {
   const nextSettings: AppSettings = {
     ...current.settings,
     ...patch,
+    pageZoom: clampPageZoom(patch.pageZoom ?? current.settings.pageZoom),
     closeBehavior: nextCloseBehavior,
     closeToTray: nextCloseBehavior === 'tray',
     baseUrl: (patch.baseUrl ?? current.settings.baseUrl).trim().replace(/\/+$/, '') || APP_CONFIG.defaultBaseUrl,

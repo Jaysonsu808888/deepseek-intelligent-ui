@@ -4,13 +4,16 @@ import {
   Image as ImageIcon,
   KeyRound,
   Loader2,
+  Minus,
   Monitor,
   Moon,
+  Plus,
   RefreshCw,
   ShieldCheck,
   Sun,
   Trash2,
-  X
+  X,
+  ZoomIn
 } from 'lucide-react'
 import type {
   ApiKeyStatus,
@@ -61,6 +64,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [relayUrl, setRelayUrl] = useState(settings.feedbackRelayUrl)
   const [updateChannel, setUpdateChannel] = useState<UpdateChannel>(settings.updateChannel)
   const [theme, setTheme] = useState<ThemeMode>(settings.theme || 'light')
+  const [pageZoom, setPageZoom] = useState<number>(settings.pageZoom ?? 100)
   const [imageSearchEnabled, setImageSearchEnabled] = useState<boolean>(
     settings.imageSearchEnabled ?? true
   )
@@ -81,6 +85,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setRelayUrl(settings.feedbackRelayUrl)
       setUpdateChannel(settings.updateChannel)
       setTheme(settings.theme || 'light')
+      setPageZoom(settings.pageZoom ?? 100)
       setImageSearchEnabled(settings.imageSearchEnabled ?? true)
       setImageSearchProvider(settings.imageSearchProvider || 'auto')
       setCloseBehavior(settings.closeBehavior || (settings.closeToTray ? 'tray' : 'ask'))
@@ -129,6 +134,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     await onSaveSettings({ theme: nextTheme })
   }
 
+  const handleChangeZoom = async (rawZoom: number) => {
+    const clamped = Math.min(150, Math.max(75, Math.round(rawZoom / 5) * 5))
+    setPageZoom(clamped)
+    await onSaveSettings({ pageZoom: clamped })
+  }
+
   const handleSaveSerperKey = async () => {
     if (!serperKeyInput.trim()) return
     const next = await window.deepseekUI.saveSerperKey(serperKeyInput.trim())
@@ -166,6 +177,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         feedbackRelayUrl: relayUrl.trim(),
         updateChannel,
         theme,
+        pageZoom,
         imageSearchEnabled,
         imageSearchProvider,
         closeBehavior,
@@ -227,6 +239,88 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <p className="text-[11.5px] text-[var(--ink-secondary)]">
               切换即时生效；深色模式采用 ChatGPT 灰黑配色（#212121 / #171717）。
+            </p>
+          </section>
+
+          <hr className="border-[var(--border-hairline)]" />
+
+          {/* Page Zoom */}
+          <section className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+                <ZoomIn className="h-4 w-4" />
+                页面缩放
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="tabular-nums text-[12.5px] font-semibold text-[var(--ink-primary)]">
+                  {pageZoom}%
+                </span>
+                <button
+                  type="button"
+                  disabled={pageZoom === 100}
+                  onClick={() => void handleChangeZoom(100)}
+                  className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2 py-0.5 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)] disabled:opacity-45"
+                >
+                  重置
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={pageZoom <= 75}
+                onClick={() => void handleChangeZoom(pageZoom - 5)}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                aria-label="缩小页面"
+                title="缩小 5%"
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              <input
+                type="range"
+                min={75}
+                max={150}
+                step={5}
+                value={pageZoom}
+                onChange={(e) => void handleChangeZoom(Number(e.target.value))}
+                aria-label="页面缩放比例"
+                className="h-1.5 flex-1 cursor-pointer accent-[var(--ink-primary)]"
+              />
+              <button
+                type="button"
+                disabled={pageZoom >= 150}
+                onClick={() => void handleChangeZoom(pageZoom + 5)}
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-40"
+                aria-label="放大页面"
+                title="放大 5%"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1">
+              {[85, 100, 110, 125, 140].map((preset) => {
+                const active = pageZoom === preset
+                return (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => void handleChangeZoom(preset)}
+                    className={`rounded-lg py-1 text-[11.5px] font-medium tabular-nums transition-colors ${
+                      active
+                        ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] shadow-xs'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                    }`}
+                  >
+                    {preset}%
+                  </button>
+                )
+              })}
+            </div>
+
+            <p className="text-[11.5px] text-[var(--ink-secondary)]">
+              调整即时生效并自动保存；快捷键 Ctrl + + 放大、Ctrl + - 缩小、Ctrl + 0 重置为 100%。
             </p>
           </section>
 
@@ -478,7 +572,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between">
               <div className="font-semibold text-[var(--ink-primary)]">软件更新</div>
               <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
-                当前版本 v{runtimeInfo?.appVersion || '1.4.0'}
+                当前版本 v{runtimeInfo?.appVersion || '1.6.0'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">

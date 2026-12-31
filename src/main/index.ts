@@ -27,12 +27,18 @@ import {
 } from './security/secretStore'
 import { clearImageCache, searchImagesForQuery } from './imageSearch/imageSearchService'
 import {
+  clampPageZoom,
   getSettings,
   loadPersistedState,
   saveConversations,
   updateSettings
 } from './storage/store'
-import { DeepSeekApiError, fetchDeepSeekBalance, streamDeepSeekChat } from './deepseek/client'
+import {
+  DeepSeekApiError,
+  fetchDeepSeekBalance,
+  generateConversationTitle,
+  streamDeepSeekChat
+} from './deepseek/client'
 import {
   applyUpdateChannel,
   checkForUpdates,
@@ -217,6 +223,12 @@ function applyTrayPreference(enabled: boolean): void {
   }
 }
 
+function applyPageZoom(zoomPercent?: number): void {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const pct = clampPageZoom(zoomPercent ?? getSettings().pageZoom)
+  mainWindow.webContents.setZoomFactor(pct / 100)
+}
+
 function sendStreamEvent(event: StreamChatEvent): void {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('deepseek:stream-event', event)
@@ -247,7 +259,12 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
+    applyPageZoom()
     mainWindow?.show()
+  })
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    applyPageZoom()
   })
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -347,6 +364,9 @@ function registerIpcHandlers(): void {
     if (patch.theme) {
       nativeTheme.themeSource = patch.theme
     }
+    if (patch.pageZoom !== undefined) {
+      applyPageZoom(next.pageZoom)
+    }
     if (patch.closeBehavior !== undefined || patch.closeToTray !== undefined) {
       applyTrayPreference(next.closeBehavior === 'tray')
     }
@@ -404,6 +424,28 @@ function registerIpcHandlers(): void {
     const settings = getSettings()
     return fetchDeepSeekBalance(candidate, baseUrl || settings.baseUrl)
   })
+
+  ipcMain.handle(
+    'deepseek:summarize-title',
+    async (
+      _event,
+      payload: {
+        userText: string
+        assistantContent: string
+        attachmentNames?: string[]
+      }
+    ) => {
+      const { key } = getActiveApiKey()
+      const settings = getSettings()
+      return generateConversationTitle({
+        apiKey: key,
+        baseUrl: settings.baseUrl,
+        userText: payload?.userText || '',
+        assistantContent: payload?.assistantContent || '',
+        attachmentNames: payload?.attachmentNames
+      })
+    }
+  )
 
   ipcMain.handle('deepseek:stream-start', async (_event, req: StreamChatRequest) => {
     const { key } = getActiveApiKey()

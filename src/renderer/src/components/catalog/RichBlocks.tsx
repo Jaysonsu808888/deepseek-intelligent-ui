@@ -67,6 +67,182 @@ function escapeTablePipe(inner: string): string {
   return inner.replace(/\|/g, '\\vert ')
 }
 
+const CODE_SUBSCRIPT_BLOCKLIST = new Set([
+  'id',
+  'pos',
+  'key',
+  'url',
+  'uri',
+  'dir',
+  'map',
+  'set',
+  'len',
+  'num',
+  'str',
+  'obj',
+  'arr',
+  'val',
+  'idx',
+  'cnt',
+  'tmp',
+  'err',
+  'msg',
+  'res',
+  'req',
+  'src',
+  'dst',
+  'ctx',
+  'cfg',
+  'env',
+  'log',
+  'opt',
+  'arg',
+  'fmt',
+  'buf',
+  'ptr',
+  'col',
+  'row',
+  'top',
+  'end',
+  'raw',
+  'old',
+  'new',
+  'box',
+  'tag',
+  'btn',
+  'img',
+  'svg',
+  'dom',
+  'css',
+  'nav',
+  'bar',
+  'tab',
+  'app',
+  'win',
+  'pid',
+  'uid',
+  'gid',
+  'ext',
+  'ver',
+  'bak',
+  'api',
+  'doc',
+  'pdf',
+  'zip',
+  'var',
+  'bg',
+  'fg',
+  'px',
+  'em',
+  'ok',
+  'fn',
+  'cb'
+])
+
+function formatBareSubscript(base: string, sub: string, prime: string): string {
+  const formattedSub = sub.length >= 2 ? `{${sub}}` : sub
+  return `${base}_${formattedSub}${prime}`
+}
+
+function formatBareChainToLatex(chain: string): string {
+  return chain
+    .replace(/\s*(?:\/\/|\|\|)\s*/g, ' \\parallel ')
+    .replace(/([A-Za-z])_([A-Za-z0-9]{1,3})('?)/g, (_m, b: string, sub: string, p: string) =>
+      formatBareSubscript(b, sub, p)
+    )
+    .replace(/\s*≈\s*/g, ' \\approx ')
+    .replace(/\s*=\s*/g, ' = ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * Promotes bare engineering subscripts (e.g. `r_ce`, `R_L'`, `V_CC`, `g_m`),
+ * parallel resistance equations (e.g. `R_o = R_8 // r_ce`, `R_8 || R_L`),
+ * and bare superscripts / scientific notation (`10^4`, `10^{-3}`, `10^-6`, `s^2`)
+ * in plain-text segments to inline `$...$` KaTeX math.
+ *
+ * Strictly protects URLs, markdown link targets, inline code spans, and
+ * snake_case programming identifiers (like `view_state`, `api_key`, `a_id`, `x_pos`).
+ */
+export function promoteBareMathScripts(plainText: string): string {
+  if (!plainText || (!plainText.includes('_') && !plainText.includes('^'))) {
+    return plainText
+  }
+
+  const stash: string[] = []
+  const save = (value: string): string => {
+    const idx = stash.push(value) - 1
+    return `\uE000${idx}\uE001`
+  }
+
+  // 1. Protect inline code spans, markdown link/image targets, and bare URLs
+  let s = plainText
+    .replace(/`[^`\n]+`/g, (m) => save(m))
+    .replace(/\]\([^)\n]+\)/g, (m) => save(m))
+    .replace(/\b(?:https?|ftp):\/\/[^\s)>"'，。；！？、]+/gi, (m) => save(m))
+    .replace(/\bwww\.[^\s)>"'，。；！？、]+/gi, (m) => save(m))
+
+  // 2. Promote bare engineering equations / parallel chains containing at least one subscript token
+  //    e.g. `R_o = R_8 // r_ce`, `R_8 || R_L`, `R_o = R_8`, `R_L' = R_4 // R_6`
+  const subTokSrc = "[A-Za-z]_[A-Za-z0-9]{1,3}'?"
+  const termTokSrc = "(?:[A-Za-z]_[A-Za-z0-9]{1,3}'?|[A-Za-z]'?|\\d+(?:\\.\\d+)?)"
+  const chainRe = new RegExp(
+    `(?<![A-Za-z0-9_\\\\$\\uE000])(${termTokSrc}(?:\\s*(?:=|≈|\\/\\/|\\|\\|)\\s*${termTokSrc})+)(?![A-Za-z0-9_\\\\$\\uE001])`,
+    'g'
+  )
+  const hasSubTokRe = new RegExp(subTokSrc)
+  const invalidCodeSubInChainRe = /(?<![A-Za-z0-9_])[A-Za-z]_([A-Za-z0-9]{2,3})(?![A-Za-z0-9_])/g
+
+  s = s.replace(chainRe, (full) => {
+    if (!hasSubTokRe.test(full)) return full
+    // Ensure it is not a snake_case variable assignment like `a_id = 1`
+    invalidCodeSubInChainRe.lastIndex = 0
+    let subMatch: RegExpExecArray | null
+    while ((subMatch = invalidCodeSubInChainRe.exec(full)) !== null) {
+      if (CODE_SUBSCRIPT_BLOCKLIST.has(subMatch[1].toLowerCase())) {
+        return full
+      }
+    }
+    return save(`$${formatBareChainToLatex(full)}$`)
+  })
+
+  // 3. Promote standalone bare engineering subscripts like `r_ce`, `R_L'`, `V_CC`, `g_m`
+  const standaloneSubRe = /(?<![A-Za-z0-9_\\$\uE000])([A-Za-z])_([A-Za-z0-9]{1,3})('?)(?![A-Za-z0-9_\\$\uE001])/g
+  s = s.replace(standaloneSubRe, (full, base: string, sub: string, prime: string) => {
+    if (sub.length >= 2 && CODE_SUBSCRIPT_BLOCKLIST.has(sub.toLowerCase())) {
+      return full
+    }
+    // Avoid promoting lowercase `a_ref` / `x_min` while allowing `V_ref`, `R_in`, `Z_out`, `V_min`, `I_max`
+    if (
+      base === base.toLowerCase() &&
+      /^(?:min|max|avg|sum|ref|in|out)$/i.test(sub) &&
+      !/^[virczft]$/.test(base)
+    ) {
+      return full
+    }
+    return save(`$${formatBareSubscript(base, sub, prime)}$`)
+  })
+
+  // 4. Promote bare superscripts / scientific notation: `10^4`, `10^{-3}`, `10^-6`, `s^2`
+  const supRe = /(?<![A-Za-z0-9_\\$\uE000])(\d+|[A-Za-z])\^(\{[^}\s]+\}|-?\d+|[A-Za-z])(?![A-Za-z0-9_\\$\uE001])/g
+  s = s.replace(supRe, (_full, base: string, exp: string) => {
+    const cleanExp = exp.startsWith('{') && exp.endsWith('}')
+      ? exp
+      : exp.length > 1
+        ? `{${exp}}`
+        : exp
+    return save(`$${base}^${cleanExp}$`)
+  })
+
+  // Restore stashed segments (expand nested placeholders if any)
+  for (let pass = 0; pass < 2 && s.includes('\uE000'); pass++) {
+    s = s.replace(/\uE000(\d+)\uE001/g, (_m, idxStr: string) => stash[Number(idxStr)] ?? '')
+  }
+
+  return s
+}
+
 /**
  * Whole-document math normalizer:
  * - Preserves fenced code blocks (``` / ~~~) and inline backtick code spans untouched.
@@ -75,19 +251,28 @@ function escapeTablePipe(inner: string): string {
  * - Safely rescues bare `[ \boxed{...} ]` / `[ R_{i2}=...\parallel... ]` equations while
  *   never touching Markdown links `[text](url)`, citations `[1]`, or checkboxes.
  * - Escapes raw `|` inside inline math on GFM table rows so table columns stay intact.
+ * - Promotes bare engineering subscripts, parallel chains, and superscripts in plain text.
  */
 export function normalizeDisplayMath(markdown: string): string {
   if (!markdown) return ''
   const src = markdown.replace(/\r\n/g, '\n')
   const len = src.length
   let out = ''
+  let plainBuf = ''
   let i = 0
+
+  const flushPlain = () => {
+    if (!plainBuf) return
+    out += promoteBareMathScripts(plainBuf)
+    plainBuf = ''
+  }
 
   while (i < len) {
     // 1. Fenced code blocks at start of line (``` or ~~~)
     if (i === 0 || src[i - 1] === '\n') {
       const fenceStart = src.slice(i).match(/^( {0,3})(`{3,}|~{3,})/)
       if (fenceStart) {
+        flushPlain()
         const fenceChar = fenceStart[2][0]
         const fenceLen = fenceStart[2].length
         const lineEnd = src.indexOf('\n', i)
@@ -115,6 +300,7 @@ export function normalizeDisplayMath(markdown: string): string {
 
     // 2. Inline code spans (supports arbitrary backtick run length)
     if (src[i] === '`' && countPrecedingBackslashes(src, i) % 2 === 0) {
+      flushPlain()
       let ticks = 1
       while (i + ticks < len && src[i + ticks] === '`') ticks++
       const marker = '`'.repeat(ticks)
@@ -153,6 +339,7 @@ export function normalizeDisplayMath(markdown: string): string {
         p++
       }
       if (closeIdx !== -1) {
+        flushPlain()
         const inner = src.slice(i + 2, closeIdx)
         if (isLineTableRow(src, i)) {
           out += `$${escapeTablePipe(inner.replace(/\n/g, ' ').trim())}$`
@@ -180,6 +367,7 @@ export function normalizeDisplayMath(markdown: string): string {
         p++
       }
       if (closeIdx !== -1) {
+        flushPlain()
         const inner = src.slice(i + 2, closeIdx).replace(/\n/g, ' ').trim()
         out += `$${isLineTableRow(src, i) ? escapeTablePipe(inner) : inner}$`
         i = closeIdx + 2
@@ -199,6 +387,7 @@ export function normalizeDisplayMath(markdown: string): string {
         p++
       }
       if (closeIdx !== -1) {
+        flushPlain()
         const inner = src.slice(i + 2, closeIdx)
         if (isLineTableRow(src, i)) {
           out += `$${escapeTablePipe(inner.replace(/\n/g, ' ').trim())}$`
@@ -223,6 +412,7 @@ export function normalizeDisplayMath(markdown: string): string {
         p++
       }
       if (closeIdx !== -1 && closeIdx > i + 1) {
+        flushPlain()
         const inner = src.slice(i + 1, closeIdx)
         out += `$${isLineTableRow(src, i) ? escapeTablePipe(inner) : inner}$`
         i = closeIdx + 1
@@ -238,6 +428,7 @@ export function normalizeDisplayMath(markdown: string): string {
         const endToken = `\\end{${envName}}`
         const endIdx = src.indexOf(endToken, i + envMatch[0].length)
         if (endIdx !== -1) {
+          flushPlain()
           const fullEnv = src.slice(i, endIdx + endToken.length)
           out = appendDisplayBlock(out, fullEnv)
           i = endIdx + endToken.length
@@ -281,6 +472,7 @@ export function normalizeDisplayMath(markdown: string): string {
         const inner = src.slice(i + 1, matched)
         const isNotLinkOrRef = nextCh !== '(' && nextCh !== '['
         if (isNotLinkOrRef && BARE_BRACKET_LATEX_CMD_RE.test(inner)) {
+          flushPlain()
           if (isLineTableRow(src, i)) {
             out += `$${escapeTablePipe(inner.replace(/\n/g, ' ').trim())}$`
           } else {
@@ -295,9 +487,10 @@ export function normalizeDisplayMath(markdown: string): string {
       }
     }
 
-    out += src[i++]
+    plainBuf += src[i++]
   }
 
+  flushPlain()
   return out
 }
 
@@ -305,7 +498,8 @@ const INLINE_MATH_TOKEN_RE =
   /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$(?!\$)([^\n$]+?)(?<!\\)\$(?!\$))/g
 
 /**
- * Renders plain text mixed with inline or block LaTeX delimiters via KaTeX.
+ * Renders plain text mixed with inline or block LaTeX delimiters (and bare
+ * engineering subscripts / parallel operators / superscripts) via KaTeX.
  * Safe for table cells, callouts, quiz options, timeline entries, and formula notes.
  */
 export const InlineMathText: React.FC<{ text: string; className?: string }> = ({
@@ -313,7 +507,13 @@ export const InlineMathText: React.FC<{ text: string; className?: string }> = ({
   className
 }) => {
   if (!text) return null
-  if (!text.includes('$') && !text.includes('\\(') && !text.includes('\\[')) {
+  if (
+    !text.includes('$') &&
+    !text.includes('\\(') &&
+    !text.includes('\\[') &&
+    !text.includes('_') &&
+    !text.includes('^')
+  ) {
     return className ? <span className={className}>{text}</span> : <>{text}</>
   }
 
@@ -323,9 +523,38 @@ export const InlineMathText: React.FC<{ text: string; className?: string }> = ({
   let match: RegExpExecArray | null
   let keyIdx = 0
 
+  const pushPlain = (segment: string) => {
+    if (!segment) return
+    const promoted = promoteBareMathScripts(segment)
+    if (promoted === segment) {
+      parts.push(<React.Fragment key={`t-${keyIdx++}`}>{segment}</React.Fragment>)
+      return
+    }
+    const subRe = /(?<!\\)\$(?!\$)([^\n$]+?)(?<!\\)\$(?!\$)/g
+    let subLast = 0
+    let subMatch: RegExpExecArray | null
+    while ((subMatch = subRe.exec(promoted)) !== null) {
+      if (subMatch.index > subLast) {
+        parts.push(
+          <React.Fragment key={`t-${keyIdx++}`}>{promoted.slice(subLast, subMatch.index)}</React.Fragment>
+        )
+      }
+      const html = katex.renderToString(normalizeLatex(subMatch[1]), {
+        displayMode: false,
+        strict: false,
+        throwOnError: false
+      })
+      parts.push(<span key={`m-${keyIdx++}`} dangerouslySetInnerHTML={{ __html: html }} />)
+      subLast = subMatch.index + subMatch[0].length
+    }
+    if (subLast < promoted.length) {
+      parts.push(<React.Fragment key={`t-${keyIdx++}`}>{promoted.slice(subLast)}</React.Fragment>)
+    }
+  }
+
   while ((match = INLINE_MATH_TOKEN_RE.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      parts.push(<React.Fragment key={`t-${keyIdx++}`}>{text.slice(lastIndex, match.index)}</React.Fragment>)
+      pushPlain(text.slice(lastIndex, match.index))
     }
     const token = match[0]
     const isDisplay = token.startsWith('$$') || token.startsWith('\\[')
@@ -349,7 +578,7 @@ export const InlineMathText: React.FC<{ text: string; className?: string }> = ({
   }
 
   if (lastIndex < text.length) {
-    parts.push(<React.Fragment key={`t-${keyIdx++}`}>{text.slice(lastIndex)}</React.Fragment>)
+    pushPlain(text.slice(lastIndex))
   }
 
   return className ? <span className={className}>{parts}</span> : <>{parts}</>

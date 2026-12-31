@@ -9,7 +9,7 @@ const env =
 
 export const APP_CONFIG = {
   appName: 'Deepseek Intelligent UI',
-  version: '1.4.0',
+  version: '1.6.0',
   githubOwner: env.VITE_GH_OWNER || 'YOUR_GITHUB_OWNER',
   githubRepo: env.VITE_GH_REPO || 'deepseek-intelligent-ui',
   defaultBaseUrl: 'https://api.deepseek.com',
