@@ -19,7 +19,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
-          version: 10
+          version: 12
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -48,53 +48,85 @@ jobs:
           pnpm run build
           pnpm exec electron-builder --win --publish always
 
-      - name: Sync China CDN updates branch (manifest.json + yml) & purge jsDelivr
+      - name: Sync China CDN updates branch (manifest.json + yml), Release notes & purge jsDelivr
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          node -e '
-            const fs = require("fs");
-            const crypto = require("crypto");
-            const path = require("path");
-            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-            const version = pkg.version;
-            const channel = version.includes("-") ? "beta" : "stable";
-            const ymlName = channel === "beta" ? "beta.yml" : "latest.yml";
-            const nsisFile = `Deepseek-Intelligent-UI-Setup-${version}.exe`;
-            const portableFile = `Deepseek-Intelligent-UI-Portable-${version}.exe`;
-            const sha512 = (f) => crypto.createHash("sha512").update(fs.readFileSync(f)).digest("base64");
-            const nsisPath = path.join("release", nsisFile);
-            const portablePath = path.join("release", portableFile);
-            const manifest = {
-              schemaVersion: 1,
-              channel,
-              version,
-              tag: process.env.TAG && process.env.TAG.startsWith("v") ? process.env.TAG : `v${version}`,
-              releaseDate: new Date().toISOString(),
-              releaseNotes: `Deepseek Intelligent UI v${version} 自动构建发布。`,
-              nsis: {
-                file: nsisFile,
-                sha512: sha512(nsisPath),
-                size: fs.statSync(nsisPath).size
-              }
-            };
-            if (fs.existsSync(portablePath)) {
-              manifest.portable = {
-                file: portableFile,
-                sha512: sha512(portablePath),
-                size: fs.statSync(portablePath).size
-              };
+          node <<'EOF'
+          const fs = require("fs");
+          const crypto = require("crypto");
+          const path = require("path");
+
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const version = pkg.version;
+          const shortVer = version.split(".").slice(0, 2).join(".");
+          const channel = version.includes("-") ? "beta" : "stable";
+          const ymlName = channel === "beta" ? "beta.yml" : "latest.yml";
+          const tag = process.env.TAG && process.env.TAG.startsWith("v") ? process.env.TAG : `v${version}`;
+
+          let releaseNotes = `Deepseek Intelligent UI V${shortVer} (${tag}) 自动构建发布。`;
+          if (fs.existsSync("CHANGELOG.md")) {
+            const changelog = fs.readFileSync("CHANGELOG.md", "utf8");
+            const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const re = new RegExp(`## \\[${escaped}\\][^\\r\\n]*\\r?\\n([\\s\\S]*?)(?=\\r?\\n## \\[|$)`);
+            const match = changelog.match(re);
+            if (match && match[1].trim()) {
+              releaseNotes = `## Deepseek Intelligent UI V${shortVer} (${tag})\n\n${match[1].trim()}`;
             }
-            fs.mkdirSync(path.join("updates-tmp", channel), { recursive: true });
-            fs.writeFileSync(path.join("updates-tmp", channel, "manifest.json"), JSON.stringify(manifest, null, 2));
-            const srcYml = fs.existsSync(path.join("release", ymlName)) ? path.join("release", ymlName) : path.join("release", "latest.yml");
-            fs.copyFileSync(srcYml, path.join("updates-tmp", channel, ymlName));
-          '
-          CHANNEL=$(node -e 'const v = JSON.parse(require("fs").readFileSync("package.json","utf8")).version; console.log(v.includes("-") ? "beta" : "stable")')
-          YML=$([ "$CHANNEL" = "beta" ] && echo "beta.yml" || echo "latest.yml")
+          }
+
+          const nsisFile = `Deepseek-Intelligent-UI-Setup-${version}.exe`;
+          const portableFile = `Deepseek-Intelligent-UI-Portable-${version}.exe`;
+          const sha512 = (f) => crypto.createHash("sha512").update(fs.readFileSync(f)).digest("base64");
+          const nsisPath = path.join("release", nsisFile);
+          const portablePath = path.join("release", portableFile);
+
+          const manifest = {
+            schemaVersion: 1,
+            channel,
+            version,
+            tag,
+            releaseDate: new Date().toISOString(),
+            releaseNotes,
+            nsis: {
+              file: nsisFile,
+              sha512: sha512(nsisPath),
+              size: fs.statSync(nsisPath).size
+            }
+          };
+          if (fs.existsSync(portablePath)) {
+            manifest.portable = {
+              file: portableFile,
+              sha512: sha512(portablePath),
+              size: fs.statSync(portablePath).size
+            };
+          }
+
+          fs.mkdirSync(path.join("updates-tmp", channel), { recursive: true });
+          fs.writeFileSync(path.join("updates-tmp", channel, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
+          fs.writeFileSync(path.join("updates-tmp", "release-notes.md"), releaseNotes, "utf8");
+          fs.writeFileSync(path.join("updates-tmp", "meta.json"), JSON.stringify({ channel, ymlName, tag, version, shortVer }), "utf8");
+
+          const srcYml = fs.existsSync(path.join("release", ymlName))
+            ? path.join("release", ymlName)
+            : path.join("release", "latest.yml");
+          fs.copyFileSync(srcYml, path.join("updates-tmp", channel, ymlName));
+          EOF
+
+          CHANNEL=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("updates-tmp/meta.json","utf8")).channel)')
+          YML=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("updates-tmp/meta.json","utf8")).ymlName)')
+          TAG_NAME=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("updates-tmp/meta.json","utf8")).tag)')
+          VERSION=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("updates-tmp/meta.json","utf8")).version)')
+          SHORT_VER=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("updates-tmp/meta.json","utf8")).shortVer)')
+
+          gh release edit "$TAG_NAME" \
+            --repo "$REPO" \
+            --title "Deepseek Intelligent UI V${SHORT_VER} (${TAG_NAME})" \
+            --notes-file "updates-tmp/release-notes.md" || true
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git fetch origin updates || true
@@ -104,7 +136,7 @@ jobs:
           cp "updates-tmp/$CHANNEL/$YML" "updates-wt/$CHANNEL/$YML"
           cd updates-wt
           git add "$CHANNEL/manifest.json" "$CHANNEL/$YML"
-          git commit -m "chore(updates): sync $CHANNEL manifest v$(node -e 'console.log(JSON.parse(require("fs").readFileSync("../package.json","utf8")).version)')" || exit 0
+          git commit -m "chore(updates): sync $CHANNEL manifest v${VERSION}" || exit 0
           git push origin HEAD:updates
           curl -fsS "https://purge.jsdelivr.net/gh/$REPO@updates/$CHANNEL/manifest.json" || true
           curl -fsS "https://purge.jsdelivr.net/gh/$REPO@updates/$CHANNEL/$YML" || true
