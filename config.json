@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2027-01-01T06:27:43.980Z",
+  "repo": {
+    "owner": "Jaysonsu808888",
+    "name": "deepseek-intelligent-ui"
+  },
+  "feedback": {
+    "relayUrls": [],
+    "mirrorIssueHosts": [
+      "https://kkgithub.com",
+      "https://bgithub.xyz",
+      "https://github.com"
+    ],
+    "domesticNotice": "当前暂未连接免登录直提中转网关。在中国大陆网络环境下，推荐点击「导出脱敏反馈包」或「复制脱敏内容」发给维护者，也可尝试下方国内镜像链接打开 GitHub Issue。",
+    "contactHint": "导出后的 .json 反馈包可直接拖入 Deepseek UI Admin 管理员台归档处理。"
+  },
+  "updates": {
+    "directFeedBaseUrls": {
+      "stable": [],
+      "beta": []
+    },
+    "proxyPrefixes": [
+      "https://gh-proxy.com/",
+      "https://ghfast.top/",
+      "https://ghproxy.net/",
+      "https://github.akams.cn/"
+    ],
+    "mirrorWebHosts": [
+      "https://kkgithub.com",
+      "https://bgithub.xyz",
+      "https://github.com"
+    ],
+    "announcement": ""
+  }
+}

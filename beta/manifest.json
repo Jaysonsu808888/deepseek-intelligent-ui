@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "channel": "beta",
+  "version": "1.8.0",
+  "tag": "v1.8.0",
+  "releaseDate": "2027-01-01T06:27:43.980Z",
+  "releaseNotes": "## Deepseek Intelligent UI V1.8 (v1.8.0)\n\n### 重点更新\n- **中国大陆可用多节点自动更新**：绑定公开仓库，默认通过 jsDelivr CDN（fastly/cdn/gcore）+ 多国内加速镜像自动优选，并在下载前执行严格 **SHA-512 强校验**，拒绝篡改镜像。\n- **便携版智能识别与手动下载通道**：Portable 版直接展示「国内加速手动下载通道」，NSIS 安装版支持一键在线更新。\n- **反馈系统升级（离线可用 + 进度追踪）**：窗口截图超阈值自动压缩为 JPEG、可选附带脱敏运行日志、新增「我的记录」追踪工单状态与回复；无网关时支持导出 .json 反馈包、一键复制与国内镜像 Issue 提交。\n- **设置页测速体检与双平台网关模板**：支持国内节点实时测速，升级 Cloudflare Worker 与零依赖 Node/Docker 国内网关 china-node-gateway。",
+  "nsis": {
+    "file": "Deepseek-Intelligent-UI-Setup-1.8.0.exe",
+    "sha512": "I8IAl2dyZpD92HvKu3qDXBOZZOwLWiPaovRn+0FpVfx/ALUYGkhWNZADOBJ0FhXONh7mbIgXRjHMkvTg7/U6rA==",
+    "size": 102937856
+  },
+  "portable": {
+    "file": "Deepseek-Intelligent-UI-Portable-1.8.0.exe",
+    "sha512": "hn2f27YrnatLGC/yKcO+prre3Jt9Xs3IKBKx0GJWKwsuFgEbXVnpbfAaaEPGVYcW9i8+lbz7OCAHTCtyjm9/EA==",
+    "size": 91966988
+  }
+}
