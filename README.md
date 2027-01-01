@@ -1,4 +1,4 @@
-# Deepseek Intelligent UI (V1.7.0)
+# Deepseek Intelligent UI (V1.8)
 
 > 一款对标 ChatGPT Intelligent UI 的 **Windows 原生桌面软件**：填入 DeepSeek API Key 即可开箱使用。回答不再是大段纯文字，而是根据问题现场生成的**自适应浅色 / 深色极简交互界面**（流程图、声明式电路图、**真实参考自动配图**、双电路对比、参数滑杆、实时波形、对比表、独立公式与随堂自测）。
 
@@ -14,6 +14,10 @@
   - **双拓扑 / 方案对比** → 并排电路图（SVG/HTML 沙箱）+ 滑杆 + 实时读数 + 对比表
   - **纯概念 / 公式推导** → 精简 Markdown + 居中卡片化 KaTeX 公式，不硬凑滑杆
 - **四层双轨架构**：MDX-DIL v1 声明式输出 → 流式增量编译器（自动闭合、Zod Schema 校验、禁传像素坐标、1 轮自动修复、降级兜底）→ 白底黑字原生组件目录 + 沙箱 `HtmlView`/`SvgView` 逃生舱 → QuickJS WASM 离线沙箱与 `view_state` 追问回环。
+- **V1.8（v1.8.0）中国大陆可用更新、反馈闭环与开发者管理台对接**
+  - **多节点自动更新 + SHA-512 防篡改**：绑定 `Jaysonsu808888/deepseek-intelligent-ui`，默认走 `fastly/cdn/gcore.jsdelivr.net` 拉取 `updates` 分支清单，多国内代理镜像测速优选与失败自动切换，内置严格 SHA-512 校验；智能识别 Portable 便携版并提供「国内加速手动下载通道」。
+  - **反馈双轨闭环**：截图自动压缩 JPEG、可选脱敏运行日志、新增「我的记录」追踪工单状态与开发者回复；支持多中转网关与 `updates/config.json` 热更新，无网关时一键导出 `.json` 反馈包（直连 `Deepseek UI Admin` 管理台）、复制脱敏内容或打开国内镜像 Issue。
+  - **设置页测速体检 & 双平台中转网关**：新增更新加速策略、`自定义更新源` 与实时「测速体检」面板；提供升级版 Cloudflare Worker（需绑自定义域名）与零依赖 Node/Docker 国内网关 `relay/china-node-gateway`。
 - **V1.7.0 架构精进、极速启动、防遮挡与 `/frontend-pro-stack` 控件升级**
   - **统一设计系统与 5 维可靠度评分**：建立 [DESIGN.md](./DESIGN.md) 与 `designTokens.ts` 注入沙箱语义变量；新增 `evaluator.ts` 静态语义检查（并入 1 轮自修复环）与 5 维 `可靠性评分 XX/100` 诊断面板；流式未闭合标签显示渐进骨架。
   - **启动与回复提速**：新增 **「极速」** 无思考档位（首字秒出）、`store.ts` 内存缓存、DNS/TLS 连接预热、28ms SSE 合并批处理（首 token 0ms 直发）、QuickJS 空闲预热、计时叶节点隔离与精简系统提示词（降低约 35% 体积）。
@@ -84,12 +88,12 @@
 
 | 版本 | 安装包文件名 | 说明 |
 | --- | --- | --- |
-| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.7.0.exe` | 支持桌面/开始菜单快捷方式，**支持自动检查与更新** |
-| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.7.0.exe` | 免安装双击即用（不支持自动更新） |
+| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.8.0.exe` | 支持桌面/开始菜单快捷方式，**支持国内自动优选检查与更新** |
+| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.8.0.exe` | 免安装双击即用（提供国内加速手动下载入口） |
 
 ### 首次运行遇到 Windows SmartScreen 提示怎么办？
 
-V1.7.0 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
+V1.8 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
 1. 点击弹窗中的 **「更多信息」**；
 2. 点击右下角 **「仍要运行」** 即可正常安装或启动。
 

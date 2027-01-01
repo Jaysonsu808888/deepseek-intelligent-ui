@@ -1,0 +1,13 @@
+{
+  "name": "deepseek-ui-china-node-gateway",
+  "version": "1.0.0",
+  "description": "Zero-dependency Node.js >=20 China gateway for Deepseek Intelligent UI feedback and update proxying.",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

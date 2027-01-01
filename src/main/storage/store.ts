@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { APP_CONFIG } from '@shared/appConfig'
-import type { AppSettings, Conversation, PersistedState } from '@shared/types'
+import type { AppSettings, Conversation, FeedbackHistoryEntry, PersistedState } from '@shared/types'
 
 const STATE_FILENAME = 'state.json'
 
@@ -18,8 +18,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   model: 'deepseek-flash',
   reasoningEffort: 'high',
   updateChannel: 'stable',
+  updateSourceMode: 'china-auto',
+  updateFeedUrl: APP_CONFIG.updateFeedUrl,
   telemetryEnabled: false,
   feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
+  feedbackAppSecret: APP_CONFIG.feedbackAppSecret,
   theme: 'light',
   pageZoom: 100,
   imageSearchEnabled: true,
@@ -42,7 +45,8 @@ function defaultState(): PersistedState {
   return {
     settings: { ...DEFAULT_SETTINGS },
     conversations: [],
-    activeConversationId: null
+    activeConversationId: null,
+    feedbackHistory: []
   }
 }
 
@@ -71,13 +75,25 @@ export function loadPersistedState(): PersistedState {
       settings: {
         ...DEFAULT_SETTINGS,
         ...rawSettings,
+        updateSourceMode:
+          rawSettings.updateSourceMode === 'custom-only' ||
+          rawSettings.updateSourceMode === 'github-direct' ||
+          rawSettings.updateSourceMode === 'china-auto'
+            ? rawSettings.updateSourceMode
+            : 'china-auto',
+        updateFeedUrl: typeof rawSettings.updateFeedUrl === 'string' ? rawSettings.updateFeedUrl : APP_CONFIG.updateFeedUrl,
+        feedbackAppSecret:
+          typeof rawSettings.feedbackAppSecret === 'string'
+            ? rawSettings.feedbackAppSecret
+            : APP_CONFIG.feedbackAppSecret,
         pageZoom: clampPageZoom(rawSettings.pageZoom),
         closeBehavior: resolvedCloseBehavior,
         closeToTray: resolvedCloseBehavior === 'tray'
       },
       conversations: Array.isArray(parsed.conversations) ? parsed.conversations : [],
       activeConversationId:
-        typeof parsed.activeConversationId === 'string' ? parsed.activeConversationId : null
+        typeof parsed.activeConversationId === 'string' ? parsed.activeConversationId : null,
+      feedbackHistory: Array.isArray(parsed.feedbackHistory) ? parsed.feedbackHistory.slice(0, 50) : []
     }
     return memoryCache
   } catch {
@@ -111,7 +127,9 @@ export function updateSettings(patch: Partial<AppSettings>): AppSettings {
     closeBehavior: nextCloseBehavior,
     closeToTray: nextCloseBehavior === 'tray',
     baseUrl: (patch.baseUrl ?? current.settings.baseUrl).trim().replace(/\/+$/, '') || APP_CONFIG.defaultBaseUrl,
-    feedbackRelayUrl: (patch.feedbackRelayUrl ?? current.settings.feedbackRelayUrl).trim()
+    updateFeedUrl: (patch.updateFeedUrl ?? current.settings.updateFeedUrl ?? '').trim().replace(/\/+$/, ''),
+    feedbackRelayUrl: (patch.feedbackRelayUrl ?? current.settings.feedbackRelayUrl).trim(),
+    feedbackAppSecret: (patch.feedbackAppSecret ?? current.settings.feedbackAppSecret ?? '').trim()
   }
   saveAtomic({
     ...current,
@@ -134,4 +152,41 @@ export function saveConversations(
 
 export function getSettings(): AppSettings {
   return loadPersistedState().settings
+}
+
+export function getFeedbackHistory(): FeedbackHistoryEntry[] {
+  const list = loadPersistedState().feedbackHistory
+  return Array.isArray(list) ? list : []
+}
+
+export function addFeedbackHistoryEntry(entry: FeedbackHistoryEntry): FeedbackHistoryEntry[] {
+  const current = loadPersistedState()
+  const existing = Array.isArray(current.feedbackHistory) ? current.feedbackHistory : []
+  const next = [entry, ...existing.filter((item) => item.id !== entry.id)].slice(0, 50)
+  saveAtomic({
+    ...current,
+    feedbackHistory: next
+  })
+  return next
+}
+
+export function updateFeedbackHistoryEntry(
+  id: string,
+  patch: Partial<FeedbackHistoryEntry>
+): FeedbackHistoryEntry | null {
+  const current = loadPersistedState()
+  const existing = Array.isArray(current.feedbackHistory) ? current.feedbackHistory : []
+  let updated: FeedbackHistoryEntry | null = null
+  const next = existing.map((item) => {
+    if (item.id !== id) return item
+    updated = { ...item, ...patch }
+    return updated
+  })
+  if (updated) {
+    saveAtomic({
+      ...current,
+      feedbackHistory: next
+    })
+  }
+  return updated
 }

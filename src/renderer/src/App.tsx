@@ -76,8 +76,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   model: 'deepseek-flash',
   reasoningEffort: 'high',
   updateChannel: 'stable',
+  updateSourceMode: 'china-auto',
+  updateFeedUrl: APP_CONFIG.updateFeedUrl,
   telemetryEnabled: false,
   feedbackRelayUrl: APP_CONFIG.feedbackRelayUrl,
+  feedbackAppSecret: APP_CONFIG.feedbackAppSecret,
   theme: 'light',
   pageZoom: 100,
   imageSearchEnabled: true,
@@ -1866,6 +1869,7 @@ export default function App() {
         updateState={updateState}
         onClose={() => setUpdateOpen(false)}
         onCheckAgain={() => void window.deepseekUI.checkForUpdates(true)}
+        onDownload={() => void window.deepseekUI.downloadUpdate()}
         onInstall={() => void window.deepseekUI.installUpdate()}
       />
 

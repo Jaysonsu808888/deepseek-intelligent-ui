@@ -24,6 +24,8 @@ import type {
   SerperKeyStatus,
   ThemeMode,
   UpdateChannel,
+  UpdateSourceMode,
+  UpdateSourceProbeResult,
   UserBalanceResponse
 } from '@shared/types'
 
@@ -62,7 +64,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [serperKeyInput, setSerperKeyInput] = useState('')
   const [baseUrl, setBaseUrl] = useState(settings.baseUrl)
   const [relayUrl, setRelayUrl] = useState(settings.feedbackRelayUrl)
+  const [relaySecret, setRelaySecret] = useState(settings.feedbackAppSecret || '')
   const [updateChannel, setUpdateChannel] = useState<UpdateChannel>(settings.updateChannel)
+  const [updateSourceMode, setUpdateSourceMode] = useState<UpdateSourceMode>(
+    settings.updateSourceMode || 'china-auto'
+  )
+  const [updateFeedUrl, setUpdateFeedUrl] = useState(settings.updateFeedUrl || '')
+  const [probing, setProbing] = useState(false)
+  const [probeResults, setProbeResults] = useState<UpdateSourceProbeResult[]>([])
   const [theme, setTheme] = useState<ThemeMode>(settings.theme || 'light')
   const [pageZoom, setPageZoom] = useState<number>(settings.pageZoom ?? 100)
   const [imageSearchEnabled, setImageSearchEnabled] = useState<boolean>(
@@ -83,7 +92,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (open) {
       setBaseUrl(settings.baseUrl)
       setRelayUrl(settings.feedbackRelayUrl)
+      setRelaySecret(settings.feedbackAppSecret || '')
       setUpdateChannel(settings.updateChannel)
+      setUpdateSourceMode(settings.updateSourceMode || 'china-auto')
+      setUpdateFeedUrl(settings.updateFeedUrl || '')
+      setProbeResults([])
       setTheme(settings.theme || 'light')
       setPageZoom(settings.pageZoom ?? 100)
       setImageSearchEnabled(settings.imageSearchEnabled ?? true)
@@ -175,7 +188,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       await onSaveSettings({
         baseUrl: baseUrl.trim() || 'https://api.deepseek.com',
         feedbackRelayUrl: relayUrl.trim(),
+        feedbackAppSecret: relaySecret.trim(),
         updateChannel,
+        updateSourceMode,
+        updateFeedUrl: updateFeedUrl.trim(),
         theme,
         pageZoom,
         imageSearchEnabled,
@@ -567,12 +583,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <hr className="border-[var(--border-hairline)]" />
 
-          {/* Auto Update Channel */}
+          {/* Auto Update Channel & China Acceleration */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
-              <div className="font-semibold text-[var(--ink-primary)]">软件更新</div>
+              <div className="font-semibold text-[var(--ink-primary)]">软件更新（中国大陆可用）</div>
               <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
-                当前版本 v{runtimeInfo?.appVersion || '1.7.0'}
+                当前版本 v{runtimeInfo?.appVersion || '1.8.0'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">
@@ -600,6 +616,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 立即检查更新
               </button>
             </div>
+
+            <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-1">
+              {(
+                [
+                  ['china-auto', '中国大陆自动优选'],
+                  ['custom-only', '仅自定义更新源'],
+                  ['github-direct', 'GitHub 直连']
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setUpdateSourceMode(id)}
+                  className={`rounded-lg py-1.5 text-[11.5px] font-medium transition-colors ${
+                    updateSourceMode === id
+                      ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)] shadow-xs'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[12px] font-medium text-[var(--ink-secondary)]">
+                自定义更新源地址（可选：国内 OSS/COS/CDN）
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={updateFeedUrl}
+                  onChange={(e) => setUpdateFeedUrl(e.target.value)}
+                  placeholder="留空默认自动优选 jsDelivr CDN + 多国内加速节点"
+                  className="flex-1 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-main)] px-3 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] placeholder-[var(--ink-secondary)] outline-none focus:border-[var(--ink-primary)]"
+                />
+                <button
+                  type="button"
+                  disabled={probing}
+                  onClick={async () => {
+                    setProbing(true)
+                    try {
+                      const res = await window.deepseekUI.probeUpdateSources()
+                      setProbeResults(res)
+                    } finally {
+                      setProbing(false)
+                    }
+                  }}
+                  className="shrink-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3 py-1.5 text-[12px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                >
+                  {probing ? '检测中...' : '测速体检'}
+                </button>
+              </div>
+            </div>
+
+            {probeResults.length > 0 && (
+              <div className="space-y-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-2.5 text-[11.5px]">
+                {probeResults.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate text-[var(--ink-primary)]">{item.label}</span>
+                    <span
+                      className={`shrink-0 font-mono tabular-nums ${
+                        item.ok
+                          ? 'text-[#059669] dark:text-[#34D399]'
+                          : 'text-[#DC2626] dark:text-[#F87171]'
+                      }`}
+                    >
+                      {item.ok ? `✓ ${item.latencyMs}ms` : `✗ ${item.error || '超时'}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <hr className="border-[var(--border-hairline)]" />
@@ -623,17 +712,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div className="space-y-1">
               <label className="text-[12px] font-medium text-[var(--ink-secondary)]">
-                反馈中转服务地址（可选，高级）
+                反馈中转服务地址（可选，支持国内网关/自定义域名）
               </label>
               <input
                 type="text"
                 value={relayUrl}
                 onChange={(e) => setRelayUrl(e.target.value)}
-                placeholder="https://your-feedback-relay.workers.dev"
+                placeholder="https://feedback.your-domain.com（留空自动读取在线配置或降级）"
+                className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-main)] px-3 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] placeholder-[var(--ink-secondary)] outline-none focus:border-[var(--ink-primary)]"
+              />
+              <input
+                type="password"
+                value={relaySecret}
+                onChange={(e) => setRelaySecret(e.target.value)}
+                placeholder="可选：中转访问密钥（X-App-Secret，仅在网关启用校验时填写）"
                 className="w-full rounded-xl border border-[var(--border-strong)] bg-[var(--bg-main)] px-3 py-1.5 font-mono text-[12px] text-[var(--ink-primary)] placeholder-[var(--ink-secondary)] outline-none focus:border-[var(--ink-primary)]"
               />
               <p className="text-[11px] text-[var(--ink-secondary)]">
-                留空时，意见反馈会自动降级为「预填 GitHub Issue 跳转 / 导出本地反馈包」。
+                留空时优先读取线上 `updates/config.json` 配置；未配置网关则自动降级为「导出脱敏反馈包 / 复制内容 / 国内镜像 Issue」。
               </p>
             </div>
           </section>

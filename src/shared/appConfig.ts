@@ -9,11 +9,14 @@ const env =
 
 export const APP_CONFIG = {
   appName: 'Deepseek Intelligent UI',
-  version: '1.7.0',
-  githubOwner: env.VITE_GH_OWNER || 'YOUR_GITHUB_OWNER',
+  version: '1.8.0',
+  displayVersion: 'V1.8',
+  githubOwner: env.VITE_GH_OWNER || 'Jaysonsu808888',
   githubRepo: env.VITE_GH_REPO || 'deepseek-intelligent-ui',
   defaultBaseUrl: 'https://api.deepseek.com',
+  updateFeedUrl: env.VITE_UPDATE_FEED_URL || '',
   feedbackRelayUrl: env.VITE_FEEDBACK_RELAY_URL || '',
+  feedbackAppSecret: env.VITE_FEEDBACK_APP_SECRET || '',
   sentryDsn: env.VITE_SENTRY_DSN || ''
 } as const
 

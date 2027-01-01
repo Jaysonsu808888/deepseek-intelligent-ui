@@ -1,6 +1,7 @@
 export type ModelId = 'deepseek-flash' | 'deepseek-v4-pro'
 export type ReasoningEffortUI = 'off' | 'low' | 'medium' | 'high' | 'extra'
 export type UpdateChannel = 'stable' | 'beta'
+export type UpdateSourceMode = 'china-auto' | 'custom-only' | 'github-direct'
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ImageSearchProvider = 'auto' | 'deepseek' | 'serper'
 export type CloseBehavior = 'ask' | 'tray' | 'exit'
@@ -89,8 +90,11 @@ export interface AppSettings {
   model: ModelId
   reasoningEffort: ReasoningEffortUI
   updateChannel: UpdateChannel
+  updateSourceMode: UpdateSourceMode
+  updateFeedUrl: string
   telemetryEnabled: boolean
   feedbackRelayUrl: string
+  feedbackAppSecret: string
   theme: ThemeMode
   pageZoom: number
   imageSearchEnabled: boolean
@@ -172,6 +176,73 @@ export type StreamChatEvent =
   | { requestId: string; type: 'done'; elapsedMs: number; attemptCount: number; firstTokenMs?: number }
   | { requestId: string; type: 'error'; code: string; message: string; statusCode?: number }
 
+export interface UpdateDownloadLink {
+  label: string
+  url: string
+  kind: 'nsis' | 'portable' | 'page'
+  mirror?: boolean
+}
+
+export interface UpdateSourceProbeResult {
+  id: string
+  label: string
+  url: string
+  kind: 'metadata' | 'mirror' | 'relay' | 'github'
+  ok: boolean
+  latencyMs: number
+  statusCode?: number
+  error?: string
+}
+
+export interface RemoteDistributionConfig {
+  schemaVersion: number
+  updatedAt: string
+  repo: {
+    owner: string
+    name: string
+  }
+  feedback: {
+    relayUrls: string[]
+    appSecretHeader?: string
+    mirrorIssueHosts: string[]
+    domesticNotice?: string
+    contactHint?: string
+  }
+  updates: {
+    directFeedBaseUrls: {
+      stable: string[]
+      beta: string[]
+    }
+    proxyPrefixes: string[]
+    mirrorWebHosts: string[]
+    announcement?: string
+  }
+}
+
+export interface ReleaseManifestAsset {
+  file: string
+  sha512: string
+  size: number
+}
+
+export interface ReleaseManifest {
+  schemaVersion: number
+  channel: UpdateChannel
+  version: string
+  tag: string
+  releaseDate: string
+  releaseNotes: string
+  minSupportedVersion?: string
+  forceUpdate?: boolean
+  nsis: ReleaseManifestAsset
+  portable?: ReleaseManifestAsset
+  directMirrorBaseUrls?: string[]
+  directAssetUrls?: {
+    nsis?: string[]
+    portable?: string[]
+  }
+}
+
 export interface UpdateState {
   status:
     | 'idle'
@@ -193,6 +264,35 @@ export interface UpdateState {
   total?: number
   error?: string
   manualDownloadUrl: string
+  activeSourceLabel?: string
+  activeSourceUrl?: string
+  isPortable?: boolean
+  sha512?: string
+  fileSize?: number
+  downloadLinks?: UpdateDownloadLink[]
+  announcement?: string
+  checkedAt?: number
+}
+
+export interface FeedbackReply {
+  id: number
+  author: string
+  body: string
+  createdAt: string
+}
+
+export interface FeedbackHistoryEntry {
+  id: string
+  createdAt: number
+  category: FeedbackDraft['category']
+  title: string
+  mode: 'relay' | 'fallback' | 'export'
+  issueNumber?: number
+  issueUrl?: string
+  status: 'open' | 'triaged' | 'in-progress' | 'resolved' | 'closed' | 'local'
+  lastCheckedAt?: number
+  replies?: FeedbackReply[]
+  relayUrlUsed?: string
 }
 
 export interface FeedbackDraft {
@@ -203,6 +303,7 @@ export interface FeedbackDraft {
   screenshotDataUrl?: string
   includeActiveMessageStructure: boolean
   activeMessageStructure?: string
+  includeRecentLogs?: boolean
   currentModel?: ModelId
   currentEffort?: ReasoningEffortUI
 }
@@ -220,15 +321,23 @@ export interface FeedbackPreview {
     hasScreenshot: boolean
     screenshotBytes: number
     includedStructure: boolean
+    includedLogs: boolean
   }
   relayConfigured: boolean
   fallbackIssueUrl: string
+  includedLogs: boolean
+  mirrorIssueUrls: Array<{ label: string; url: string }>
+  domesticNotice?: string
+  contactHint?: string
 }
 
 export interface FeedbackSubmitResult {
   ok: boolean
   mode: 'relay' | 'fallback'
+  issueNumber?: number
   issueUrl?: string
+  relayUrlUsed?: string
+  historyEntry?: FeedbackHistoryEntry
   message: string
 }
 
@@ -247,6 +356,9 @@ export interface AppRuntimeInfo {
   platform: string
   arch: string
   isPackaged: boolean
+  isPortable: boolean
+  updateSourceMode: UpdateSourceMode
+  activeRelayUrl: string
   repoUrl: string
   releasesUrl: string
   relayConfigured: boolean
@@ -257,4 +369,5 @@ export interface PersistedState {
   settings: AppSettings
   conversations: Conversation[]
   activeConversationId: string | null
+  feedbackHistory?: FeedbackHistoryEntry[]
 }

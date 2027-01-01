@@ -1,14 +1,14 @@
 {
   "name": "deepseek-intelligent-ui",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Windows desktop interactive AI assistant powered by DeepSeek API with declarative MDX-DIL UI, QuickJS WASM sandbox, and sandboxed HTML/SVG escape hatch.",
   "main": "./out/main/index.js",
   "author": "Jayson",
   "license": "MIT",
-  "homepage": "https://github.com/YOUR_GITHUB_OWNER/deepseek-intelligent-ui",
+  "homepage": "https://github.com/Jaysonsu808888/deepseek-intelligent-ui",
   "repository": {
     "type": "git",
-    "url": "https://github.com/YOUR_GITHUB_OWNER/deepseek-intelligent-ui.git"
+    "url": "https://github.com/Jaysonsu808888/deepseek-intelligent-ui.git"
   },
   "scripts": {
     "dev": "electron-vite dev",

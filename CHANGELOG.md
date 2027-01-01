@@ -4,6 +4,28 @@ All notable changes to **Deepseek Intelligent UI** will be documented in this fi
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2027-01-01 (V1.8)
+
+### Added
+- **中国大陆可用多节点自动更新体系（零成本开箱即用 + SHA-512 防篡改校验）**：
+  - 正式绑定公开仓库 `Jaysonsu808888/deepseek-intelligent-ui` 与独立 `updates` 分支元数据。
+  - 新增 `src/shared/chinaDistribution.ts` 与 `src/main/updater/updateSources.ts`：默认通过 **jsDelivr 多节点 CDN**（`fastly` / `cdn` / `gcore`）+ 国内代理回退拉取 `config.json` 与 `manifest.json`，并在启动前对每个候选镜像节点的 `latest.yml`/`beta.yml` 执行 **严格 SHA-512 匹配校验**，自动按最快延迟优选节点并在下载失败时无缝切换下一个候选源。
+  - 新增 `updateSourceMode`（`中国大陆自动优选` / `仅自定义更新源` / `GitHub 直连`）、`updateFeedUrl`（预留国内 OSS/COS/CDN）与设置页 **「测速体检」** 面板。
+  - 智能识别 Portable 便携版：不再触发无效自动覆盖，直接展示 **「国内加速手动下载通道」**（NSIS / Portable 镜像加速直链 + 镜像发布页）。
+  - 支持远程 `updates/config.json` 热更新中转地址、镜像列表与顶部公告，后续升级自有域名/国内云无需重新打包客户端。
+- **用户反馈系统全面升级（离线可用 + 进度追踪）**：
+  - 窗口截图在 PNG 超过阈值时自动压缩为 JPEG，适配中国大陆网络上传。
+  - 新增「附带最近运行日志（已自动脱敏）」可选项。
+  - 新增 **「我的记录」** 标签页：持久化本地反馈记录与中转工单编号，支持一键刷新处理状态与开发者回复。
+  - 无中转网关或网络受限时提供三轨兜底：**一键导出脱敏反馈包 (`.json`，可直接导入 `Deepseek UI Admin`)**、**一键复制脱敏内容** 与 **国内镜像站 (`kkgithub.com` / `bgithub.xyz`) 预填 Issue 链接**。
+- **双平台中国大陆一体化中转网关模板**：
+  - 升级 `relay/cloudflare-worker`（新增 `/api/health`、`POST /api/feedback` 截图归档 `feedback-assets` 分支、`GET /api/feedback/:number` 状态追踪与 `/updates/*` 流式代理，并补充绑定自定义域名避开 `*.workers.dev` 阻断说明）。
+  - 新增零依赖 `relay/china-node-gateway`（Node.js >= 20 / Docker），方便直接部署至国内服务器或云函数。
+- **GitHub Actions 自动同步**：`.github/workflows/release.yml` 在打包发布后自动生成并推送 `updates/<channel>/manifest.json` + `latest.yml`/`beta.yml` 并刷新 jsDelivr 缓存。
+
+### Tested
+- 新增 `tests/v18UpdateFeedback.test.ts`，覆盖 SemVer 对比、CDN 多源回退、SHA-512 篡改拦截、镜像链接生成、日志脱敏预览、多中转失败切换及新 UI 交互。
+
 ## [1.7.0] - 2026-12-31
 
 ### Added

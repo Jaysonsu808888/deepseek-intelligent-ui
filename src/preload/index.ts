@@ -7,6 +7,7 @@ import type {
   ChatAttachment,
   Conversation,
   FeedbackDraft,
+  FeedbackHistoryEntry,
   FeedbackPreview,
   FeedbackSubmitResult,
   ImageSearchResponse,
@@ -15,6 +16,7 @@ import type {
   StreamChatEvent,
   StreamChatRequest,
   UpdateChannel,
+  UpdateSourceProbeResult,
   UpdateState,
   UserBalanceResponse
 } from '@shared/types'
@@ -53,6 +55,8 @@ export interface DeepSeekUIBridge {
 
   getUpdateState: () => Promise<UpdateState>
   checkForUpdates: (manual: boolean) => Promise<UpdateState>
+  downloadUpdate: () => Promise<UpdateState>
+  probeUpdateSources: () => Promise<UpdateSourceProbeResult[]>
   setUpdateChannel: (channel: UpdateChannel) => Promise<AppSettings>
   installUpdate: () => Promise<boolean>
   onUpdateState: (handler: (state: UpdateState) => void) => () => void
@@ -60,6 +64,8 @@ export interface DeepSeekUIBridge {
   captureWindow: () => Promise<string>
   previewFeedback: (draft: FeedbackDraft) => Promise<FeedbackPreview>
   submitFeedback: (draft: FeedbackDraft) => Promise<FeedbackSubmitResult>
+  getFeedbackHistory: () => Promise<FeedbackHistoryEntry[]>
+  refreshFeedbackStatus: (entryId: string) => Promise<FeedbackHistoryEntry | null>
   exportFeedbackBundle: (draft: FeedbackDraft) => Promise<{ saved: boolean; path?: string }>
 
   captureRectPng: (rect: CaptureRect, suggestedName?: string) => Promise<{ saved: boolean; path?: string }>
@@ -112,6 +118,8 @@ const bridge: DeepSeekUIBridge = {
 
   getUpdateState: () => ipcRenderer.invoke('updater:get-state'),
   checkForUpdates: (manual) => ipcRenderer.invoke('updater:check', manual),
+  downloadUpdate: () => ipcRenderer.invoke('updater:download'),
+  probeUpdateSources: () => ipcRenderer.invoke('updater:probe-sources'),
   setUpdateChannel: (channel) => ipcRenderer.invoke('updater:set-channel', channel),
   installUpdate: () => ipcRenderer.invoke('updater:install'),
   onUpdateState: (handler) => {
@@ -123,6 +131,8 @@ const bridge: DeepSeekUIBridge = {
   captureWindow: () => ipcRenderer.invoke('feedback:capture-window'),
   previewFeedback: (draft) => ipcRenderer.invoke('feedback:preview', draft),
   submitFeedback: (draft) => ipcRenderer.invoke('feedback:submit', draft),
+  getFeedbackHistory: () => ipcRenderer.invoke('feedback:history'),
+  refreshFeedbackStatus: (entryId) => ipcRenderer.invoke('feedback:refresh-status', entryId),
   exportFeedbackBundle: (draft) => ipcRenderer.invoke('feedback:export', draft),
 
   captureRectPng: (rect, suggestedName) =>

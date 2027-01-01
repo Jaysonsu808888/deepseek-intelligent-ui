@@ -28,6 +28,7 @@ import {
 import { clearImageCache, searchImagesForQuery } from './imageSearch/imageSearchService'
 import {
   clampPageZoom,
+  getFeedbackHistory,
   getSettings,
   loadPersistedState,
   saveConversations,
@@ -43,14 +44,18 @@ import {
 import {
   applyUpdateChannel,
   checkForUpdates,
+  downloadActiveUpdate,
   getUpdateState,
   initAutoUpdater,
+  isPortableBuild,
   quitAndInstallUpdate
 } from './updater/autoUpdater'
+import { probeChinaConnectivity } from './updater/updateSources'
 import {
   buildFeedbackPreview,
   captureMainWindowPng,
   exportFeedbackBundle,
+  refreshFeedbackEntryStatus,
   resolveFeedbackRelayUrl,
   submitFeedback
 } from './feedback/feedbackService'
@@ -308,19 +313,25 @@ function createWindow(): void {
 }
 
 function registerIpcHandlers(): void {
-  ipcMain.handle('app:get-runtime-info', (): AppRuntimeInfo => ({
-    appVersion: app.getVersion(),
-    electronVersion: process.versions.electron,
-    chromeVersion: process.versions.chrome,
-    nodeVersion: process.versions.node,
-    platform: process.platform,
-    arch: process.arch,
-    isPackaged: app.isPackaged,
-    repoUrl: getGitHubRepoUrl(),
-    releasesUrl: getGitHubReleasesUrl(),
-    relayConfigured: Boolean(resolveFeedbackRelayUrl()),
-    sentryConfigured: Boolean(APP_CONFIG.sentryDsn)
-  }))
+  ipcMain.handle('app:get-runtime-info', (): AppRuntimeInfo => {
+    const activeRelayUrl = resolveFeedbackRelayUrl()
+    return {
+      appVersion: app.getVersion(),
+      electronVersion: process.versions.electron,
+      chromeVersion: process.versions.chrome,
+      nodeVersion: process.versions.node,
+      platform: process.platform,
+      arch: process.arch,
+      isPackaged: app.isPackaged,
+      isPortable: isPortableBuild(),
+      updateSourceMode: getSettings().updateSourceMode || 'china-auto',
+      activeRelayUrl,
+      repoUrl: getGitHubRepoUrl(),
+      releasesUrl: getGitHubReleasesUrl(),
+      relayConfigured: Boolean(activeRelayUrl),
+      sentryConfigured: Boolean(APP_CONFIG.sentryDsn)
+    }
+  })
 
   ipcMain.handle('app:open-external', async (_event, url: string) => {
     if (typeof url === 'string' && (url.startsWith('https://') || url.startsWith('http://'))) {
@@ -577,6 +588,8 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('updater:get-state', () => getUpdateState())
   ipcMain.handle('updater:check', async (_event, manual: boolean) => checkForUpdates(manual))
+  ipcMain.handle('updater:download', async () => downloadActiveUpdate())
+  ipcMain.handle('updater:probe-sources', async () => probeChinaConnectivity(getSettings()))
   ipcMain.handle('updater:set-channel', (_event, channel: UpdateChannel) => {
     const next = updateSettings({ updateChannel: channel })
     applyUpdateChannel(channel)
@@ -594,6 +607,10 @@ function registerIpcHandlers(): void {
   })
   ipcMain.handle('feedback:preview', (_event, draft: FeedbackDraft) => buildFeedbackPreview(draft))
   ipcMain.handle('feedback:submit', async (_event, draft: FeedbackDraft) => submitFeedback(draft))
+  ipcMain.handle('feedback:history', () => getFeedbackHistory())
+  ipcMain.handle('feedback:refresh-status', async (_event, entryId: string) =>
+    refreshFeedbackEntryStatus(entryId)
+  )
   ipcMain.handle('feedback:export', async (_event, draft: FeedbackDraft) => {
     if (!mainWindow || mainWindow.isDestroyed()) return { saved: false }
     return exportFeedbackBundle(mainWindow, draft)

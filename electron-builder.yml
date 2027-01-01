@@ -18,7 +18,7 @@ asarUnpack:
 generateUpdatesFilesForAllChannels: true
 publish:
   - provider: github
-    owner: YOUR_GITHUB_OWNER
+    owner: Jaysonsu808888
     repo: deepseek-intelligent-ui
     releaseType: release
 win:

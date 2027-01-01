@@ -3,13 +3,15 @@ main = "src/index.ts"
 compatibility_date = "2025-01-01"
 
 [vars]
-GITHUB_OWNER = "YOUR_GITHUB_OWNER"
+GITHUB_OWNER = "Jaysonsu808888"
 GITHUB_REPO = "deepseek-intelligent-ui"
+ASSETS_BRANCH = "feedback-assets"
+UPDATES_BRANCH = "updates"
 
-# Rate limit: max 5 feedback submissions per hour per IP
+# Rate limit: max 8 feedback submissions per hour per IP
 [[ratelimits]]
 name = "FEEDBACK_LIMITER"
 namespace_id = "1001"
 [ratelimits.simple]
-limit = 5
+limit = 8
 period = 3600
