@@ -3,16 +3,16 @@
   "channel": "stable",
   "version": "1.8.0",
   "tag": "v1.8.0",
-  "releaseDate": "2027-01-01T06:27:43.980Z",
-  "releaseNotes": "## Deepseek Intelligent UI V1.8 (v1.8.0)\n\n### 重点更新\n- **中国大陆可用多节点自动更新**：绑定公开仓库，默认通过 jsDelivr CDN（fastly/cdn/gcore）+ 多国内加速镜像自动优选，并在下载前执行严格 **SHA-512 强校验**，拒绝篡改镜像。\n- **便携版智能识别与手动下载通道**：Portable 版直接展示「国内加速手动下载通道」，NSIS 安装版支持一键在线更新。\n- **反馈系统升级（离线可用 + 进度追踪）**：窗口截图超阈值自动压缩为 JPEG、可选附带脱敏运行日志、新增「我的记录」追踪工单状态与回复；无网关时支持导出 .json 反馈包、一键复制与国内镜像 Issue 提交。\n- **设置页测速体检与双平台网关模板**：支持国内节点实时测速，升级 Cloudflare Worker 与零依赖 Node/Docker 国内网关 china-node-gateway。",
+  "releaseDate": "2027-01-01T06:49:26.423Z",
+  "releaseNotes": "## Deepseek Intelligent UI V1.8 (v1.8.0)\n\n### Added\r\n- **中国大陆可用多节点自动更新体系（零成本开箱即用 + SHA-512 防篡改校验）**：\r\n  - 正式绑定公开仓库 `Jaysonsu808888/deepseek-intelligent-ui` 与独立 `updates` 分支元数据。\r\n  - 新增 `src/shared/chinaDistribution.ts` 与 `src/main/updater/updateSources.ts`：默认通过 **jsDelivr 多节点 CDN**（`fastly` / `cdn` / `gcore`）+ 国内代理回退拉取 `config.json` 与 `manifest.json`，并在启动前对每个候选镜像节点的 `latest.yml`/`beta.yml` 执行 **严格 SHA-512 匹配校验**，自动按最快延迟优选节点并在下载失败时无缝切换下一个候选源。\r\n  - 新增 `updateSourceMode`（`中国大陆自动优选` / `仅自定义更新源` / `GitHub 直连`）、`updateFeedUrl`（预留国内 OSS/COS/CDN）与设置页 **「测速体检」** 面板。\r\n  - 智能识别 Portable 便携版：不再触发无效自动覆盖，直接展示 **「国内加速手动下载通道」**（NSIS / Portable 镜像加速直链 + 镜像发布页）。\r\n  - 支持远程 `updates/config.json` 热更新中转地址、镜像列表与顶部公告，后续升级自有域名/国内云无需重新打包客户端。\r\n- **用户反馈系统全面升级（离线可用 + 进度追踪）**：\r\n  - 窗口截图在 PNG 超过阈值时自动压缩为 JPEG，适配中国大陆网络上传。\r\n  - 新增「附带最近运行日志（已自动脱敏）」可选项。\r\n  - 新增 **「我的记录」** 标签页：持久化本地反馈记录与中转工单编号，支持一键刷新处理状态与开发者回复。\r\n  - 无中转网关或网络受限时提供三轨兜底：**一键导出脱敏反馈包 (`.json`，可直接导入 `Deepseek UI Admin`)**、**一键复制脱敏内容** 与 **国内镜像站 (`kkgithub.com` / `bgithub.xyz`) 预填 Issue 链接**。\r\n- **双平台中国大陆一体化中转网关模板**：\r\n  - 升级 `relay/cloudflare-worker`（新增 `/api/health`、`POST /api/feedback` 截图归档 `feedback-assets` 分支、`GET /api/feedback/:number` 状态追踪与 `/updates/*` 流式代理，并补充绑定自定义域名避开 `*.workers.dev` 阻断说明）。\r\n  - 新增零依赖 `relay/china-node-gateway`（Node.js >= 20 / Docker），方便直接部署至国内服务器或云函数。\r\n- **GitHub Actions 自动同步**：`.github/workflows/release.yml` 在打包发布后自动生成并推送 `updates/<channel>/manifest.json` + `latest.yml`/`beta.yml` 并刷新 jsDelivr 缓存。\r\n\r\n### Tested\r\n- 新增 `tests/v18UpdateFeedback.test.ts`，覆盖 SemVer 对比、CDN 多源回退、SHA-512 篡改拦截、镜像链接生成、日志脱敏预览、多中转失败切换及新 UI 交互。",
   "nsis": {
     "file": "Deepseek-Intelligent-UI-Setup-1.8.0.exe",
-    "sha512": "I8IAl2dyZpD92HvKu3qDXBOZZOwLWiPaovRn+0FpVfx/ALUYGkhWNZADOBJ0FhXONh7mbIgXRjHMkvTg7/U6rA==",
-    "size": 102937856
+    "sha512": "DYdj99kJGO65+iBi0/VWhtnXol0xXa3NzTrCfZhx9/tkcNMZFoR2MBWrqX2hWyUqcUD3YqpnzOcvI6TRMkExzQ==",
+    "size": 102937982
   },
   "portable": {
     "file": "Deepseek-Intelligent-UI-Portable-1.8.0.exe",
-    "sha512": "hn2f27YrnatLGC/yKcO+prre3Jt9Xs3IKBKx0GJWKwsuFgEbXVnpbfAaaEPGVYcW9i8+lbz7OCAHTCtyjm9/EA==",
-    "size": 91966988
+    "sha512": "0uEXj+IIQftVti6HFGA5ycDETXhzKfR/vEdlxqDIqWOM9bgWvlYNbGdo1f2w3waWwMPFGa3UaSW+kGGNbpFmEQ==",
+    "size": 91964916
   }
 }
