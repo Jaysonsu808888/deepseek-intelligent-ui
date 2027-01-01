@@ -37,7 +37,8 @@ import {
   DeepSeekApiError,
   fetchDeepSeekBalance,
   generateConversationTitle,
-  streamDeepSeekChat
+  streamDeepSeekChat,
+  warmupDeepSeekConnection
 } from './deepseek/client'
 import {
   applyUpdateChannel,
@@ -447,11 +448,51 @@ function registerIpcHandlers(): void {
     }
   )
 
+  ipcMain.handle('deepseek:warmup', async (_event, overrideBaseUrl?: string) => {
+    const settings = getSettings()
+    return warmupDeepSeekConnection(overrideBaseUrl || settings.baseUrl)
+  })
+
   ipcMain.handle('deepseek:stream-start', async (_event, req: StreamChatRequest) => {
     const { key } = getActiveApiKey()
     const settings = getSettings()
     const controller = new AbortController()
     activeStreams.set(req.requestId, controller)
+
+    // Coalesce rapid SSE chunks (~28ms) while keeping first delta latency at 0ms
+    const FLUSH_MS = 28
+    let pendingReasoning = ''
+    let pendingContent = ''
+    let hasSentFirstDelta = false
+    let flushTimer: ReturnType<typeof setTimeout> | null = null
+
+    const flushPending = () => {
+      if (flushTimer) {
+        clearTimeout(flushTimer)
+        flushTimer = null
+      }
+      if (pendingReasoning) {
+        const chunk = pendingReasoning
+        pendingReasoning = ''
+        sendStreamEvent({ requestId: req.requestId, type: 'reasoning', delta: chunk })
+      }
+      if (pendingContent) {
+        const chunk = pendingContent
+        pendingContent = ''
+        sendStreamEvent({ requestId: req.requestId, type: 'content', delta: chunk })
+      }
+    }
+
+    const scheduleFlush = () => {
+      if (!hasSentFirstDelta) {
+        hasSentFirstDelta = true
+        flushPending()
+        return
+      }
+      if (!flushTimer) {
+        flushTimer = setTimeout(flushPending, FLUSH_MS)
+      }
+    }
 
     // Execute async streaming without blocking invoke return
     void (async () => {
@@ -464,27 +505,38 @@ function registerIpcHandlers(): void {
           messages: req.messages,
           maxEmptyRetries: req.isRepair ? 1 : 2,
           signal: controller.signal,
-          onReasoningDelta: (delta) =>
-            sendStreamEvent({ requestId: req.requestId, type: 'reasoning', delta }),
-          onContentDelta: (delta) =>
-            sendStreamEvent({ requestId: req.requestId, type: 'content', delta }),
-          onStatus: (note) =>
-            sendStreamEvent({ requestId: req.requestId, type: 'status', note }),
-          onEffectiveModel: (effectiveModel, autoSwitched) =>
+          onReasoningDelta: (delta) => {
+            pendingReasoning += delta
+            scheduleFlush()
+          },
+          onContentDelta: (delta) => {
+            pendingContent += delta
+            scheduleFlush()
+          },
+          onStatus: (note) => {
+            flushPending()
+            sendStreamEvent({ requestId: req.requestId, type: 'status', note })
+          },
+          onEffectiveModel: (effectiveModel, autoSwitched) => {
+            flushPending()
             sendStreamEvent({
               requestId: req.requestId,
               type: 'model',
               effectiveModel,
               autoSwitched
             })
+          }
         })
+        flushPending()
         sendStreamEvent({
           requestId: req.requestId,
           type: 'done',
           elapsedMs: result.elapsedMs,
+          firstTokenMs: result.firstTokenMs,
           attemptCount: result.attemptCount
         })
       } catch (err) {
+        flushPending()
         if (err instanceof DeepSeekApiError) {
           sendStreamEvent({
             requestId: req.requestId,
@@ -502,6 +554,10 @@ function registerIpcHandlers(): void {
           })
         }
       } finally {
+        if (flushTimer) {
+          clearTimeout(flushTimer)
+          flushTimer = null
+        }
         activeStreams.delete(req.requestId)
       }
     })()
@@ -659,9 +715,14 @@ if (!gotSingleInstanceLock) {
       }
     })
     app.setAccessibilitySupportEnabled(true)
-    initMainSentry()
     registerIpcHandlers()
     createWindow()
+    if (getSettings().telemetryEnabled) {
+      initMainSentry()
+    }
+    setTimeout(() => {
+      void warmupDeepSeekConnection(getSettings().baseUrl)
+    }, 250)
     if (getEffectiveCloseBehavior() === 'tray') {
       ensureTray()
     }

@@ -7,9 +7,25 @@ import {
   isKnownComponent,
   type ComponentName
 } from './schema'
+import { checkCompiledSemantics } from './evaluator'
+
+const SKELETON_STREAMING_COMPONENTS = new Set<string>([
+  'Flowchart',
+  'CircuitDiagram',
+  'BlockDiagram',
+  'WaveformChart',
+  'DataTable',
+  'ComparePanel',
+  'SymbolTable',
+  'TruthTable',
+  'Quiz',
+  'Timeline',
+  'MetricGrid'
+])
 
 export type AstNode =
   | { kind: 'markdown'; text: string }
+  | { kind: 'streaming-skeleton'; name: ComponentName }
   | {
       kind: 'component'
       name: Exclude<ComponentName, 'HtmlView' | 'SvgView'>
@@ -715,6 +731,10 @@ export function compileMdxDil(rawSource: string, options: CompileOptions = {}): 
           if (!openTag) {
             // Incomplete tag at streaming tail — hold back quietly while streaming
             if (isStreaming) {
+              if (SKELETON_STREAMING_COMPONENTS.has(tagName)) {
+                flushMd()
+                result.push({ kind: 'streaming-skeleton', name: tagName })
+              }
               diagnostics.push({
                 code: 'AUTO_CLOSED_TAG',
                 severity: 'info',
@@ -921,6 +941,20 @@ export function compileMdxDil(rawSource: string, options: CompileOptions = {}): 
   }
 
   const nodes = parseSegment(cleaned)
+  if (!isStreaming) {
+    const semanticDiags = checkCompiledSemantics({
+      nodes,
+      initialState,
+      computedCode,
+      isStreaming
+    })
+    for (const d of semanticDiags) {
+      diagnostics.push(d)
+      if (d.severity === 'error') {
+        hasBlockingErrors = true
+      }
+    }
+  }
   const fallbackMarkdown = buildFallbackMarkdown(nodes, rawSource)
 
   return {

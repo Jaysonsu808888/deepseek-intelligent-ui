@@ -4,6 +4,32 @@ All notable changes to **Deepseek Intelligent UI** will be documented in this fi
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-12-31
+
+### Added
+- **统一设计系统（`DESIGN.md` + `designTokens.ts`）与语义校验评分（`evaluator.ts`）**：
+  - 吸收 `wzc520pyfm/open-intelligent-ui`、`thesysdev/generative-ui-bench` 与 OpenAI Intelligent UI 架构实践：建立 `DESIGN.md` 单一设计规范源，自动生成注入沙箱 `<HtmlView>` / `<SvgView>` 的语义 CSS 变量与 `.iui-card` / `.iui-badge` / `.iui-grid` / `.iui-metric` 样式类。
+  - 新增静态语义校验 `checkCompiledSemantics()`（检测未声明的 `stateKey`、悬空的 `Flowchart`/`BlockDiagram` 边端点、越界 `Quiz.answerIndex`、非法对数 `xDomain` 与下标 `<tspan x="...">`）并接入 1 轮自修复环；新增 5 维可靠性评分 `evaluateCompiledDocument()`，在每条回答的「诊断」标签展示 `可靠性评分 XX/100`、`首字延迟` 与 5 项检查状态。
+  - 流式未闭合原生组件标签时渲染渐进式脉冲骨架（`streaming-skeleton`），不再干等整块完成。
+- **启动与模型连接/回复提速优化**：
+  - 顶部思考强度新增 **「极速」（`off`）** 档位（发送 `thinking: { type: 'disabled' }` 且不传 `reasoning_effort`，遇 HTTP 400 自动省略 `thinking` 重试一次），实现首字秒出。
+  - 主进程新增 `store.ts` 内存缓存消除重复同步读盘、`createWindow()` 优先建窗并延迟初始化 Sentry、启动后 250ms 异步 `HEAD /models` 预热 DNS+TCP+TLS（新增 `deepseek:warmup` IPC）。
+  - 主进程实现 **28ms SSE 合并批处理**（首 token 0ms 直发，不增 TTFT）；渲染层流式增量期间跳过磁盘写入（仅 `done`/`error`/`aborted`/`model` 落盘），并空闲预热 QuickJS WASM Worker。
+  - 将 `MessageTurn` 流式计时拆分为独立叶组件 `LiveDurationText` 并以 `React.memo` 包裹 `RenderedCompiledDoc`，彻底消除每 100ms 重绘整篇组件树的开销。
+  - 精简压缩系统提示词（体积下降约 35%），降低首字预填充耗时并提升 DeepSeek Context Cache 命中率。
+- **基于 `/frontend-pro-stack` 的非聊天区按键与命令面板升级**：
+  - 按需引入 `radix-ui`、`motion`（`motion/react`）与 `cmdk`（零多余依赖），在 `<MotionConfig reducedMotion="user">` 与 `<Tooltip.Provider>` 下重塑非聊天区交互：
+  - 新增全局 **`Ctrl+K` 命令面板**（`CommandPalette`），支持中英文/拼音模糊搜索常用操作、模型/思考强度切换、浅深主题、页面缩放与历史对话跳转。
+  - 顶栏升级为共享 `layoutId` 弹簧切换胶囊（`SpringSegmentedControl`）与 `命令 Ctrl K` 按钮；侧栏升级为微光泽 `新建对话 (Ctrl+N)`、统一按压反馈 `ChromeIconButton`（`Ctrl+B` 折叠）、底栏状态点与更新小红点、Radix Tooltip 快捷键提示；输入框 `+` 上传菜单升级为 Radix `DropdownMenu`（支持键盘方向键与 `Esc`）。
+
+### Fixed
+- **彻底修复回答生成界面曲线/文字遮挡**：
+  - 升级 `SandboxView.tsx` 碰撞引擎：增加 `data-orig-x`/`data-orig-y` 幂等锚点（反复拖动不漂移）、4 轮文字防撞、**曲线/折线采样点与浮动文字避让**（自动挑选无遮挡候选偏移位置）、浮动文字背景光晕（`paint-order: stroke fill; stroke: var(--bg); stroke-width: 4.5px`）及带防重入锁的 `MutationObserver` 动态重排，并改用 `<InlineMathText>` 渲染沙箱卡片标题中的 `R_pu / C_bus` 角标。
+  - 修复 `WaveformChart.tsx` 硬编码 `id="wf-clip"` 导致同页多图相互裁切的 bug（改为 `useId()` 唯一 ID），并新增 `annotations` 数据点标注（圆点 + 短引线 + 不透明圆角胶囊）。
+
+### Tested
+- 新增 `tests/v17Features.test.ts`（10 条用例，覆盖设计令牌与沙箱曲线防遮挡脚本语法校验、4 套演示场景 ≥90 评分与语义报错检测、流式骨架、`极速` 模式与 TTFT、预热与内存缓存、唯一 `clipPath`、`CommandPalette` 与 `SpringSegmentedControl`），全量 **11 个测试套件、86 条用例** 全部通过。
+
 ## [1.6.0] - 2026-12-31
 
 ### Added

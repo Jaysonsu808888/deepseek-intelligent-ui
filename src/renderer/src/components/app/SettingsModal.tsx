@@ -572,7 +572,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between">
               <div className="font-semibold text-[var(--ink-primary)]">软件更新</div>
               <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
-                当前版本 v{runtimeInfo?.appVersion || '1.6.0'}
+                当前版本 v{runtimeInfo?.appVersion || '1.7.0'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">

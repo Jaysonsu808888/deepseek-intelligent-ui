@@ -44,6 +44,7 @@ export interface DeepSeekStreamResult {
   content: string
   reasoningContent: string
   elapsedMs: number
+  firstTokenMs?: number
   attemptCount: number
 }
 
@@ -168,6 +169,7 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
 
   const backoffSchedule = [600, 1500]
   let lastReasoning = ''
+  let firstTokenMs: number | undefined
 
   const { model: effectiveModel, autoSwitched } = resolveEffectiveModel(
     params.model,
@@ -183,17 +185,21 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
       throw new DeepSeekApiError('ABORTED', '已停止生成')
     }
 
-    const requestBody = {
-      model: effectiveModel,
-      messages: params.messages,
-      stream: true,
-      thinking: { type: 'enabled' },
-      reasoning_effort: mapReasoningEffortToApi(params.reasoningEffort)
-    }
-
-    let response: Response
-    try {
-      response = await fetchFn(url, {
+    const sendChat = async (omitThinkingForOff: boolean): Promise<Response> => {
+      const requestBody: Record<string, unknown> = {
+        model: effectiveModel,
+        messages: params.messages,
+        stream: true
+      }
+      if (params.reasoningEffort === 'off') {
+        if (!omitThinkingForOff) {
+          requestBody.thinking = { type: 'disabled' }
+        }
+      } else {
+        requestBody.thinking = { type: 'enabled' }
+        requestBody.reasoning_effort = mapReasoningEffortToApi(params.reasoningEffort)
+      }
+      return fetchFn(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -202,7 +208,21 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
         body: JSON.stringify(requestBody),
         signal: params.signal
       })
+    }
+
+    let response: Response
+    try {
+      response = await sendChat(false)
+      if (!response.ok && response.status === 400 && params.reasoningEffort === 'off') {
+        const probeBody = await response.text().catch(() => '')
+        if (/thinking/i.test(probeBody)) {
+          response = await sendChat(true)
+        } else {
+          throw classifyHttpError(response.status, probeBody)
+        }
+      }
     } catch (err) {
+      if (err instanceof DeepSeekApiError) throw err
       if (params.signal?.aborted) {
         throw new DeepSeekApiError('ABORTED', '已停止生成')
       }
@@ -225,6 +245,19 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
     let content = ''
     let reasoning = ''
 
+    const recordDelta = (delta?: { content?: string | null; reasoning_content?: string | null }) => {
+      if (delta?.reasoning_content) {
+        if (firstTokenMs === undefined) firstTokenMs = Date.now() - startedAt
+        reasoning += delta.reasoning_content
+        params.onReasoningDelta?.(delta.reasoning_content)
+      }
+      if (delta?.content) {
+        if (firstTokenMs === undefined) firstTokenMs = Date.now() - startedAt
+        content += delta.content
+        params.onContentDelta?.(delta.content)
+      }
+    }
+
     try {
       while (true) {
         if (params.signal?.aborted) {
@@ -237,15 +270,7 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
           if (buffer.trim()) {
             const flushed = parseSseBuffer(buffer + '\n\n')
             for (const ev of flushed.events) {
-              const delta = ev.chunk?.choices?.[0]?.delta
-              if (delta?.reasoning_content) {
-                reasoning += delta.reasoning_content
-                params.onReasoningDelta?.(delta.reasoning_content)
-              }
-              if (delta?.content) {
-                content += delta.content
-                params.onContentDelta?.(delta.content)
-              }
+              recordDelta(ev.chunk?.choices?.[0]?.delta)
             }
           }
           break
@@ -257,15 +282,7 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
 
         for (const ev of parsed.events) {
           if (ev.done) continue
-          const delta = ev.chunk?.choices?.[0]?.delta
-          if (delta?.reasoning_content) {
-            reasoning += delta.reasoning_content
-            params.onReasoningDelta?.(delta.reasoning_content)
-          }
-          if (delta?.content) {
-            content += delta.content
-            params.onContentDelta?.(delta.content)
-          }
+          recordDelta(ev.chunk?.choices?.[0]?.delta)
         }
       }
     } finally {
@@ -278,6 +295,7 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
         content,
         reasoningContent: reasoning,
         elapsedMs: Date.now() - startedAt,
+        firstTokenMs,
         attemptCount: attempt
       }
     }
@@ -293,6 +311,26 @@ export async function streamDeepSeekChat(params: DeepSeekStreamParams): Promise<
     'EMPTY_CONTENT',
     `连续 ${maxEmptyRetries + 1} 次收到空内容响应，请稍后重试或切换模型/思考强度。${lastReasoning ? '（模型仅输出了思考过程）' : ''}`
   )
+}
+
+export async function warmupDeepSeekConnection(
+  baseUrl?: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<{ ok: boolean; latencyMs: number }> {
+  const startedAt = Date.now()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 3000)
+  try {
+    await fetchImpl(`${normalizeBaseUrl(baseUrl)}/models`, {
+      method: 'HEAD',
+      signal: controller.signal
+    })
+    return { ok: true, latencyMs: Date.now() - startedAt }
+  } catch {
+    return { ok: false, latencyMs: Date.now() - startedAt }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export async function fetchDeepSeekBalance(

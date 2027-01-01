@@ -1,5 +1,5 @@
 export type ModelId = 'deepseek-flash' | 'deepseek-v4-pro'
-export type ReasoningEffortUI = 'low' | 'medium' | 'high' | 'extra'
+export type ReasoningEffortUI = 'off' | 'low' | 'medium' | 'high' | 'extra'
 export type UpdateChannel = 'stable' | 'beta'
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type ImageSearchProvider = 'auto' | 'deepseek' | 'serper'
@@ -16,6 +16,7 @@ export interface ValidationDiagnostic {
     | 'AUTO_CLOSED_TAG'
     | 'PARSE_ERROR'
     | 'SANDBOX_ERROR'
+    | 'SEMANTIC_REF_ERROR'
     | 'REPAIR_TRIGGERED'
     | 'REPAIR_FAILED'
   severity: DiagnosticSeverity
@@ -58,6 +59,7 @@ export interface ChatMessage {
   effectiveModel?: ModelId
   reasoningEffort?: ReasoningEffortUI
   elapsedMs?: number
+  firstTokenMs?: number
   thinkingStartedAt?: number
   thinkingMs?: number
   status?: 'streaming' | 'retrying' | 'repairing' | 'done' | 'error' | 'aborted'
@@ -167,7 +169,7 @@ export type StreamChatEvent =
   | { requestId: string; type: 'content'; delta: string }
   | { requestId: string; type: 'status'; note: string }
   | { requestId: string; type: 'model'; effectiveModel: ModelId; autoSwitched: boolean }
-  | { requestId: string; type: 'done'; elapsedMs: number; attemptCount: number }
+  | { requestId: string; type: 'done'; elapsedMs: number; attemptCount: number; firstTokenMs?: number }
   | { requestId: string; type: 'error'; code: string; message: string; statusCode?: number }
 
 export interface UpdateState {

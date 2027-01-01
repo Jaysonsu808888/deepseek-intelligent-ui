@@ -28,6 +28,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   closeBehavior: 'ask'
 }
 
+let memoryCache: PersistedState | null = null
+
+export function resetStoreCache(): void {
+  memoryCache = null
+}
+
 function getStatePath(): string {
   return join(app.getPath('userData'), STATE_FILENAME)
 }
@@ -41,9 +47,13 @@ function defaultState(): PersistedState {
 }
 
 export function loadPersistedState(): PersistedState {
+  if (memoryCache) {
+    return memoryCache
+  }
   const filePath = getStatePath()
   if (!existsSync(filePath)) {
-    return defaultState()
+    memoryCache = defaultState()
+    return memoryCache
   }
   try {
     const raw = readFileSync(filePath, 'utf-8')
@@ -57,7 +67,7 @@ export function loadPersistedState(): PersistedState {
         : rawSettings.closeToTray
           ? 'tray'
           : 'ask'
-    return {
+    memoryCache = {
       settings: {
         ...DEFAULT_SETTINGS,
         ...rawSettings,
@@ -69,8 +79,10 @@ export function loadPersistedState(): PersistedState {
       activeConversationId:
         typeof parsed.activeConversationId === 'string' ? parsed.activeConversationId : null
     }
+    return memoryCache
   } catch {
-    return defaultState()
+    memoryCache = defaultState()
+    return memoryCache
   }
 }
 
@@ -80,6 +92,7 @@ function saveAtomic(state: PersistedState): void {
   mkdirSync(dirname(filePath), { recursive: true })
   writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf-8')
   renameSync(tmpPath, filePath)
+  memoryCache = state
 }
 
 export function updateSettings(patch: Partial<AppSettings>): AppSettings {

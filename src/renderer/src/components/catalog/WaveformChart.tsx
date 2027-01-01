@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useId, useMemo, useState } from 'react'
 import { sandboxClient } from '@renderer/engine/sandboxClient'
+import { InlineMathText } from './RichBlocks'
 
 export interface WaveformSeriesDef {
   id?: string
@@ -16,6 +17,14 @@ export interface WaveformMarkerDef {
   color?: string
 }
 
+export interface WaveformAnnotationDef {
+  label: string
+  xExpr: string
+  yExpr?: string
+  seriesIndex?: number
+  color?: string
+}
+
 export interface WaveformChartProps {
   title?: string
   subtitle?: string
@@ -27,6 +36,7 @@ export interface WaveformChartProps {
   samples?: number
   series: WaveformSeriesDef[]
   markers?: WaveformMarkerDef[]
+  annotations?: WaveformAnnotationDef[]
   state: Record<string, unknown>
   computed: Record<string, unknown>
   isDark?: boolean
@@ -78,21 +88,26 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
   samples = 160,
   series,
   markers = [],
+  annotations = [],
   state,
   computed,
   isDark = false
 }) => {
+  const reactId = useId()
+  const clipId = `wf-clip-${reactId.replace(/[^A-Za-z0-9_-]/g, '')}`
   const [data, setData] = useState<{
     xs: number[]
     seriesYs: Array<Array<number | null>>
     markerXs: Array<number | null>
-  }>({ xs: [], seriesYs: [], markerXs: [] })
+    annotationPoints?: Array<{ x: number; y: number } | null>
+  }>({ xs: [], seriesYs: [], markerXs: [], annotationPoints: [] })
   const [hoverIdx, setHoverIdx] = useState<number | null>(null)
 
   const stateKey = JSON.stringify(state)
   const computedKey = JSON.stringify(computed)
   const seriesKey = JSON.stringify(series)
   const markersKey = JSON.stringify(markers)
+  const annotationsKey = JSON.stringify(annotations)
 
   useEffect(() => {
     let cancelled = false
@@ -100,6 +115,11 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
       .evalWaveform({
         series: series.map((s) => ({ expr: s.expr })),
         markers: markers.map((m) => ({ xExpr: m.xExpr })),
+        annotations: annotations.map((a) => ({
+          xExpr: a.xExpr,
+          yExpr: a.yExpr,
+          seriesIndex: a.seriesIndex
+        })),
         state,
         computed,
         xDomain,
@@ -115,7 +135,17 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
     return () => {
       cancelled = true
     }
-  }, [stateKey, computedKey, seriesKey, markersKey, xDomain[0], xDomain[1], xScale, samples])
+  }, [
+    stateKey,
+    computedKey,
+    seriesKey,
+    markersKey,
+    annotationsKey,
+    xDomain[0],
+    xDomain[1],
+    xScale,
+    samples
+  ])
 
   const W = 720
   const M = { left: 66, right: 26, top: 32, bottom: 48 }
@@ -236,8 +266,16 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
       {/* Dedicated header + external legend above SVG so labels never occlude curves */}
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2.5">
         <div>
-          {title && <div className="text-[13px] font-semibold text-[var(--ink-primary)]">{title}</div>}
-          {subtitle && <div className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">{subtitle}</div>}
+          {title && (
+            <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+              <InlineMathText text={title} />
+            </div>
+          )}
+          {subtitle && (
+            <div className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
+              <InlineMathText text={subtitle} />
+            </div>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-3 text-[11.5px] text-[var(--ink-secondary)]">
           {series.map((s, idx) => {
@@ -272,7 +310,7 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
           aria-label={title || '曲线图'}
         >
           <defs>
-            <clipPath id="wf-clip">
+            <clipPath id={clipId}>
               <rect x={M.left} y={M.top} width={innerW} height={innerH} />
             </clipPath>
           </defs>
@@ -370,7 +408,7 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
           })}
 
           {/* Curves */}
-          <g clipPath="url(#wf-clip)">
+          <g clipPath={`url(#${clipId})`}>
             {series.map((s, si) => {
               const ys = data.seriesYs[si] || []
               const color = resolveSeriesColor(s, si)
@@ -401,6 +439,62 @@ export const WaveformChart: React.FC<WaveformChartProps> = ({
               )
             })}
           </g>
+
+          {/* Point Annotations (dot + leader + opaque pill badge -> zero occlusion) */}
+          {annotations.map((ann, ai) => {
+            const pt = data.annotationPoints?.[ai]
+            if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null
+            if (pt.x < xDomain[0] || pt.x > xDomain[1]) return null
+            const px = mapX(pt.x)
+            const py = mapY(pt.y)
+            const color =
+              ann.color ||
+              (isDark ? '#FBBF24' : '#D97706')
+            const pillW = Math.max(54, Math.ceil(ann.label.length * 7.4 + 18))
+            const pillH = 20
+            const placeBelow = py - 34 < M.top
+            const pillY = placeBelow
+              ? Math.min(M.top + innerH - pillH - 2, py + 14)
+              : Math.max(M.top + 2, py - 14 - pillH)
+            const pillX = Math.max(M.left + 2, Math.min(W - M.right - pillW - 2, px - pillW / 2))
+            const leaderY2 = placeBelow ? pillY : pillY + pillH
+            return (
+              <g key={`ann-${ai}`}>
+                <line
+                  x1={px}
+                  y1={py}
+                  x2={px}
+                  y2={leaderY2}
+                  stroke={color}
+                  strokeWidth="1.2"
+                  strokeDasharray="3 2"
+                />
+                <circle cx={px} cy={py} r={4.2} fill={color} stroke="var(--bg-main)" strokeWidth="1.5" />
+                <rect
+                  x={pillX}
+                  y={pillY}
+                  width={pillW}
+                  height={pillH}
+                  rx={10}
+                  fill="var(--bg-main)"
+                  stroke={color}
+                  strokeWidth="1"
+                  opacity={0.96}
+                />
+                <text
+                  x={pillX + pillW / 2}
+                  y={pillY + pillH / 2}
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize="10.5"
+                  fontWeight="600"
+                  fill={color}
+                >
+                  {ann.label}
+                </text>
+              </g>
+            )
+          })}
 
           {/* Hover Crosshair */}
           {hoverIdx !== null && data.xs[hoverIdx] !== undefined && (

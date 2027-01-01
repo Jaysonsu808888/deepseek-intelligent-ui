@@ -9,7 +9,7 @@ const env =
 
 export const APP_CONFIG = {
   appName: 'Deepseek Intelligent UI',
-  version: '1.6.0',
+  version: '1.7.0',
   githubOwner: env.VITE_GH_OWNER || 'YOUR_GITHUB_OWNER',
   githubRepo: env.VITE_GH_REPO || 'deepseek-intelligent-ui',
   defaultBaseUrl: 'https://api.deepseek.com',
@@ -57,17 +57,22 @@ export const MODEL_OPTIONS: Array<{
 export const REASONING_EFFORT_OPTIONS: Array<{
   id: ReasoningEffortUI
   label: string
-  apiValue: 'low' | 'medium' | 'high' | 'max'
+  apiValue: 'low' | 'medium' | 'high' | 'max' | null
   description: string
 }> = [
+  { id: 'off', label: '极速', apiValue: null, description: '关闭思考 · 首字秒出' },
   { id: 'low', label: 'Low', apiValue: 'low', description: '简洁快速' },
   { id: 'medium', label: 'Medium', apiValue: 'medium', description: '均衡推理' },
   { id: 'high', label: 'High', apiValue: 'high', description: '推荐 · 结构更稳' },
   { id: 'extra', label: 'Extra', apiValue: 'max', description: '最大思考深度' }
 ]
 
-export function mapReasoningEffortToApi(effort: ReasoningEffortUI): 'low' | 'medium' | 'high' | 'max' {
+export function mapReasoningEffortToApi(
+  effort: ReasoningEffortUI
+): 'low' | 'medium' | 'high' | 'max' | null {
   switch (effort) {
+    case 'off':
+      return null
     case 'low':
       return 'low'
     case 'medium':

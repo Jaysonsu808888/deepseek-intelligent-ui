@@ -10,6 +10,17 @@ class QuickJsSandboxClient {
   private worker: Worker | null = null
   private nextId = 1
   private pending = new Map<number, PendingCall>()
+  private warmedUp = false
+
+  warmup(): void {
+    if (this.warmedUp) return
+    this.warmedUp = true
+    try {
+      void this.call({ type: 'warmup' } as Omit<WorkerRequest, 'id'>, 5000).catch(() => undefined)
+    } catch {
+      // Non-fatal in environments without Worker support
+    }
+  }
 
   private ensureWorker(): Worker {
     if (!this.worker) {
@@ -79,21 +90,33 @@ class QuickJsSandboxClient {
   async evalWaveform(params: {
     series: Array<{ expr: string }>
     markers: Array<{ xExpr: string }>
+    annotations?: Array<{ xExpr: string; yExpr?: string; seriesIndex?: number }>
     state: Record<string, unknown>
     computed: Record<string, unknown>
     xDomain: [number, number]
     xScale: 'linear' | 'log'
     samples: number
-  }): Promise<{ xs: number[]; seriesYs: Array<Array<number | null>>; markerXs: Array<number | null> }> {
+  }): Promise<{
+    xs: number[]
+    seriesYs: Array<Array<number | null>>
+    markerXs: Array<number | null>
+    annotationPoints?: Array<{ x: number; y: number } | null>
+  }> {
     const res = await this.call({
       type: 'evalWaveform',
       ...params
     } as Omit<WorkerRequest, 'id'>)
     return (
-      (res as { xs: number[]; seriesYs: Array<Array<number | null>>; markerXs: Array<number | null> }) ?? {
+      (res as {
+        xs: number[]
+        seriesYs: Array<Array<number | null>>
+        markerXs: Array<number | null>
+        annotationPoints?: Array<{ x: number; y: number } | null>
+      }) ?? {
         xs: [],
         seriesYs: [],
-        markerXs: []
+        markerXs: [],
+        annotationPoints: []
       }
     )
   }

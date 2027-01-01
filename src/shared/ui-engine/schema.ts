@@ -127,6 +127,14 @@ export const WaveformMarkerSchema = z.object({
   color: z.string().optional()
 })
 
+export const WaveformAnnotationSchema = z.object({
+  label: z.string().min(1),
+  xExpr: z.string().min(1),
+  yExpr: z.string().optional(),
+  seriesIndex: z.number().int().min(0).optional(),
+  color: z.string().optional()
+})
+
 export const WaveformChartPropsSchema = z.object({
   title: z.string().optional(),
   subtitle: z.string().optional(),
@@ -137,7 +145,8 @@ export const WaveformChartPropsSchema = z.object({
   xScale: z.enum(['linear', 'log']).optional().default('linear'),
   samples: z.number().int().min(40).max(400).optional().default(160),
   series: z.array(WaveformSeriesSchema).min(1),
-  markers: z.array(WaveformMarkerSchema).optional().default([])
+  markers: z.array(WaveformMarkerSchema).optional().default([]),
+  annotations: z.array(WaveformAnnotationSchema).optional().default([])
 })
 
 export const CalloutPropsSchema = z.object({

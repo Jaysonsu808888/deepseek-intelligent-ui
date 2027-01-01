@@ -1,4 +1,4 @@
-# Deepseek Intelligent UI (V1.6.0)
+# Deepseek Intelligent UI (V1.7.0)
 
 > 一款对标 ChatGPT Intelligent UI 的 **Windows 原生桌面软件**：填入 DeepSeek API Key 即可开箱使用。回答不再是大段纯文字，而是根据问题现场生成的**自适应浅色 / 深色极简交互界面**（流程图、声明式电路图、**真实参考自动配图**、双电路对比、参数滑杆、实时波形、对比表、独立公式与随堂自测）。
 
@@ -14,6 +14,11 @@
   - **双拓扑 / 方案对比** → 并排电路图（SVG/HTML 沙箱）+ 滑杆 + 实时读数 + 对比表
   - **纯概念 / 公式推导** → 精简 Markdown + 居中卡片化 KaTeX 公式，不硬凑滑杆
 - **四层双轨架构**：MDX-DIL v1 声明式输出 → 流式增量编译器（自动闭合、Zod Schema 校验、禁传像素坐标、1 轮自动修复、降级兜底）→ 白底黑字原生组件目录 + 沙箱 `HtmlView`/`SvgView` 逃生舱 → QuickJS WASM 离线沙箱与 `view_state` 追问回环。
+- **V1.7.0 架构精进、极速启动、防遮挡与 `/frontend-pro-stack` 控件升级**
+  - **统一设计系统与 5 维可靠度评分**：建立 [DESIGN.md](./DESIGN.md) 与 `designTokens.ts` 注入沙箱语义变量；新增 `evaluator.ts` 静态语义检查（并入 1 轮自修复环）与 5 维 `可靠性评分 XX/100` 诊断面板；流式未闭合标签显示渐进骨架。
+  - **启动与回复提速**：新增 **「极速」** 无思考档位（首字秒出）、`store.ts` 内存缓存、DNS/TLS 连接预热、28ms SSE 合并批处理（首 token 0ms 直发）、QuickJS 空闲预热、计时叶节点隔离与精简系统提示词（降低约 35% 体积）。
+  - **曲线/文字防遮挡升级**：`SandboxView` 升级为曲线采样避让 + 背景光晕（`paint-order: stroke fill`）+ `MutationObserver` 动态重排 + 标题角标渲染；`WaveformChart` 修复唯一 `clipPath` 并新增 `annotations` 不透明胶囊标注。
+  - **非聊天区控件重塑（`radix-ui` / `motion` / `cmdk`）**：新增 `Ctrl+K` 全局命令面板、弹簧胶囊模型/思考切换器、微光泽 `新建对话 (Ctrl+N)`、快捷键 Tooltip 与 Radix `DropdownMenu` 上传菜单。
 - **V1.6.0 侧边栏加载状态、AI 标题总结、页面缩放与裸角标渲染**
   - **侧边栏思考/生成状态指示**：对应对话在思考、生成、重试、修复阶段显示旋转 `Loader2` 与状态徽标（`思考中` / `生成中` / `重试中` / `修复中`）；标题总结时显示 `总结中`。
   - **AI 自动与手动总结标题**：首轮回答完成后自动调用 `deepseek-flash` 生成 6–14 字简洁标题（拒绝「解决这道题」等泛化词、永不覆盖手动改名），侧栏悬停新增 `✨` 按钮可随时重新总结旧对话。
@@ -79,12 +84,12 @@
 
 | 版本 | 安装包文件名 | 说明 |
 | --- | --- | --- |
-| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.6.0.exe` | 支持桌面/开始菜单快捷方式，**支持自动检查与更新** |
-| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.6.0.exe` | 免安装双击即用（不支持自动更新） |
+| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.7.0.exe` | 支持桌面/开始菜单快捷方式，**支持自动检查与更新** |
+| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.7.0.exe` | 免安装双击即用（不支持自动更新） |
 
 ### 首次运行遇到 Windows SmartScreen 提示怎么办？
 
-V1.6.0 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
+V1.7.0 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
 1. 点击弹窗中的 **「更多信息」**；
 2. 点击右下角 **「仍要运行」** 即可正常安装或启动。
 

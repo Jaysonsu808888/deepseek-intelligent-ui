@@ -40,6 +40,7 @@ export interface DeepSeekUIBridge {
 
   getBalance: (baseUrl?: string) => Promise<UserBalanceResponse>
   testConnection: (testKey?: string, baseUrl?: string) => Promise<UserBalanceResponse>
+  warmupConnection: (baseUrl?: string) => Promise<{ ok: boolean; latencyMs: number }>
   summarizeConversationTitle: (payload: {
     userText: string
     assistantContent: string
@@ -98,6 +99,7 @@ const bridge: DeepSeekUIBridge = {
 
   getBalance: (baseUrl) => ipcRenderer.invoke('deepseek:balance', baseUrl),
   testConnection: (testKey, baseUrl) => ipcRenderer.invoke('deepseek:test-connection', testKey, baseUrl),
+  warmupConnection: (baseUrl) => ipcRenderer.invoke('deepseek:warmup', baseUrl),
   summarizeConversationTitle: (payload) => ipcRenderer.invoke('deepseek:summarize-title', payload),
 
   startStream: (req) => ipcRenderer.invoke('deepseek:stream-start', req),

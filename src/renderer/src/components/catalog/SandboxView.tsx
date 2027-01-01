@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Moon, Sun } from 'lucide-react'
+import { buildSandboxDesignCss } from '@shared/ui-engine/designTokens'
+import { InlineMathText } from './RichBlocks'
 
 interface SandboxViewProps {
   kind: 'html' | 'svg'
@@ -75,11 +77,7 @@ export function buildSandboxSrcDoc(
         : `<div class="svg-wrap"><svg viewBox="${viewBox || '0 0 440 240'}" xmlns="http://www.w3.org/2000/svg">${sanitizedCode}</svg></div>`
       : sanitizedCode
 
-  const bg = darkCanvas ? '#212121' : '#ffffff'
-  const fg = darkCanvas ? '#f3f4f6' : '#111827'
-  const muted = darkCanvas ? '#b8bdc6' : '#6b7280'
-  const card = darkCanvas ? '#2a2a2a' : '#fafafa'
-  const border = darkCanvas ? '#3a3a3a' : '#e5e7eb'
+  const designCss = buildSandboxDesignCss(darkCanvas)
 
   return `<!DOCTYPE html>
 <html lang="zh-CN" data-theme="${darkCanvas ? 'dark' : 'light'}">
@@ -87,13 +85,7 @@ export function buildSandboxSrcDoc(
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:;" />
   <style>
-    :root {
-      --bg: ${bg};
-      --fg: ${fg};
-      --muted: ${muted};
-      --card: ${card};
-      --border: ${border};
-    }
+    ${designCss}
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
       margin: 0;
@@ -196,38 +188,219 @@ export function buildSandboxSrcDoc(
                a.y + a.height > b.y + 1;
       }
 
+      function getSvgBounds(svg) {
+        const rawVb = svg.getAttribute('viewBox');
+        if (rawVb) {
+          const parts = rawVb.trim().split(/[\\s,]+/).map(Number);
+          if (parts.length === 4 && parts.every(Number.isFinite)) {
+            return { x: parts[0], y: parts[1], w: parts[2], h: parts[3] };
+          }
+        }
+        try {
+          const bb = svg.getBBox();
+          if (bb && bb.width > 0 && bb.height > 0) return { x: bb.x, y: bb.y, w: bb.width, h: bb.height };
+        } catch (e) {}
+        return { x: 0, y: 0, w: 600, h: 300 };
+      }
+
+      function sampleCurvePoints(svg, vb) {
+        const pts = [];
+        const shapes = svg.querySelectorAll('path, polyline');
+        for (let i = 0; i < shapes.length; i++) {
+          const el = shapes[i];
+          const stroke = (el.getAttribute('stroke') || (el.style && el.style.stroke) || '').trim().toLowerCase();
+          if (!stroke || stroke === 'none' || stroke === 'transparent') continue;
+          if (typeof el.getTotalLength !== 'function' || typeof el.getPointAtLength !== 'function') continue;
+          try {
+            const len = el.getTotalLength();
+            if (!Number.isFinite(len) || len < 28) continue;
+            const dash = (el.getAttribute('stroke-dasharray') || '').trim();
+            // Skip tiny flat horizontal/vertical legend swatches
+            const bb = el.getBBox();
+            if (bb.height < 2 && bb.width < 36) continue;
+            if (bb.width < 2 && bb.height < 36) continue;
+            if (dash && bb.height > vb.h * 0.12 && bb.width < 2) continue;
+            const step = Math.max(6, len / 140);
+            for (let d = 0; d <= len; d += step) {
+              const p = el.getPointAtLength(d);
+              pts.push({ x: p.x, y: p.y });
+            }
+            const endP = el.getPointAtLength(len);
+            pts.push({ x: endP.x, y: endP.y });
+          } catch (e) {}
+        }
+        return pts;
+      }
+
+      function isTextInsideRectPill(svg, box) {
+        const rects = svg.querySelectorAll('rect');
+        for (let i = 0; i < rects.length; i++) {
+          try {
+            const r = rects[i].getBBox();
+            if (r.width >= box.width - 2 && r.height >= box.height - 2 &&
+                r.width <= box.width + 36 && r.height <= box.height + 24 &&
+                box.x >= r.x - 2 && box.x + box.width <= r.x + r.width + 2 &&
+                box.y >= r.y - 2 && box.y + box.height <= r.y + r.height + 2) {
+              return true;
+            }
+          } catch (e) {}
+        }
+        return false;
+      }
+
+      function isFloatingPlotText(svg, t, box, vb) {
+        const tf = (t.getAttribute('transform') || '').toLowerCase();
+        if (tf.indexOf('rotate') !== -1) return false;
+        const cx = box.x + box.width / 2;
+        const cy = box.y + box.height / 2;
+        // Exclude axis tick labels / titles near outer frame margins
+        if (cx < vb.x + vb.w * 0.11 || cx > vb.x + vb.w * 0.96) return false;
+        if (cy < vb.y + vb.h * 0.08 || cy > vb.y + vb.h * 0.80) return false;
+        if (isTextInsideRectPill(svg, box)) return false;
+        return true;
+      }
+
+      function countCurveHits(pts, x0, y0, x1, y1) {
+        let hits = 0;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          if (p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1) {
+            hits++;
+          }
+        }
+        return hits;
+      }
+
+      function shiftTextNode(t, dx, dy) {
+        const curX = parseFloat(t.getAttribute('data-orig-x') || t.getAttribute('x') || '0');
+        const curY = parseFloat(t.getAttribute('data-orig-y') || t.getAttribute('y') || '0');
+        if (Number.isFinite(curX)) t.setAttribute('x', (curX + dx).toFixed(1));
+        if (Number.isFinite(curY)) t.setAttribute('y', (curY + dy).toFixed(1));
+      }
+
       function resolveSvgTextCollisions(svg) {
         const texts = Array.from(svg.querySelectorAll('text'));
+        if (texts.length === 0) return;
+
+        // 1. Idempotently restore original x/y so repeated slider/resize runs never drift
         for (let i = 0; i < texts.length; i++) {
-          for (let j = i + 1; j < texts.length; j++) {
-            try {
-              const tA = texts[i];
-              const tB = texts[j];
-              const bA = tA.getBBox();
-              const bB = tB.getBBox();
-              if (!bA.width || !bA.height || !bB.width || !bB.height) continue;
-              if (!boxesOverlap(bA, bB)) continue;
+          const t = texts[i];
+          if (t.getAttribute('data-orig-x') === null) {
+            const ox = t.getAttribute('x');
+            if (ox !== null) t.setAttribute('data-orig-x', ox);
+          } else {
+            t.setAttribute('x', t.getAttribute('data-orig-x'));
+          }
+          if (t.getAttribute('data-orig-y') === null) {
+            const oy = t.getAttribute('y');
+            if (oy !== null) t.setAttribute('data-orig-y', oy);
+          } else {
+            t.setAttribute('y', t.getAttribute('data-orig-y'));
+          }
+        }
 
-              const txtA = (tA.textContent || '').trim();
-              const txtB = (tB.textContent || '').trim();
-              const isSubB = txtB.length <= 3 && (bB.height <= bA.height + 2);
-              const isSubA = txtA.length <= 3 && (bA.height <= bB.height + 2);
+        // 2. Multi-pass text-vs-text separation (keeps short subscript v+i / v+o side-by-side)
+        for (let pass = 0; pass < 4; pass++) {
+          let moved = false;
+          for (let i = 0; i < texts.length; i++) {
+            for (let j = i + 1; j < texts.length; j++) {
+              try {
+                const tA = texts[i];
+                const tB = texts[j];
+                const bA = tA.getBBox();
+                const bB = tB.getBBox();
+                if (!bA.width || !bA.height || !bB.width || !bB.height) continue;
+                if (!boxesOverlap(bA, bB)) continue;
 
-              if (isSubB && txtA.length <= 3 && Math.abs(bB.y - bA.y) <= 14) {
-                // Separate overlapping v+i / v+o labels cleanly side-by-side
-                tB.setAttribute('text-anchor', 'start');
-                tB.setAttribute('x', (bA.x + bA.width + 1.5).toFixed(1));
-              } else if (isSubA && txtB.length <= 3 && Math.abs(bA.y - bB.y) <= 14) {
-                tA.setAttribute('text-anchor', 'start');
-                tA.setAttribute('x', (bB.x + bB.width + 1.5).toFixed(1));
-              } else {
-                const shiftY = (bA.y + bA.height) - bB.y + 5;
-                if (shiftY > 0 && shiftY < 40) {
-                  const curY = parseFloat(tB.getAttribute('y') || String(bB.y + bB.height));
-                  tB.setAttribute('y', (curY + shiftY).toFixed(1));
+                const txtA = (tA.textContent || '').trim();
+                const txtB = (tB.textContent || '').trim();
+                const isSubB = txtB.length <= 3 && (bB.height <= bA.height + 2);
+                const isSubA = txtA.length <= 3 && (bA.height <= bB.height + 2);
+
+                if (isSubB && txtA.length <= 3 && Math.abs(bB.y - bA.y) <= 14) {
+                  tB.setAttribute('text-anchor', 'start');
+                  tB.setAttribute('x', (bA.x + bA.width + 1.5).toFixed(1));
+                  moved = true;
+                } else if (isSubA && txtB.length <= 3 && Math.abs(bA.y - bB.y) <= 14) {
+                  tA.setAttribute('text-anchor', 'start');
+                  tA.setAttribute('x', (bB.x + bB.width + 1.5).toFixed(1));
+                  moved = true;
+                } else {
+                  const shiftY = (bA.y + bA.height) - bB.y + 5;
+                  if (shiftY > 0 && shiftY < 40) {
+                    const curY = parseFloat(tB.getAttribute('y') || String(bB.y + bB.height));
+                    tB.setAttribute('y', (curY + shiftY).toFixed(1));
+                    moved = true;
+                  }
                 }
+              } catch (e) {}
+            }
+          }
+          if (!moved) break;
+        }
+
+        // 3. Text-vs-Curve collision avoidance + legibility halo for floating plot labels
+        const vb = getSvgBounds(svg);
+        const curvePts = sampleCurvePoints(svg, vb);
+        if (curvePts.length === 0) return;
+
+        const candidates = [
+          [0, -18], [0, -26], [14, -16], [-14, -16],
+          [0, 20], [0, 28], [16, 18], [-16, 18],
+          [30, -14], [-30, -14]
+        ];
+        const boxes = texts.map(function(t) {
+          try { return t.getBBox(); } catch (e) { return null; }
+        });
+
+        for (let i = 0; i < texts.length; i++) {
+          const t = texts[i];
+          const b = boxes[i];
+          if (!b || !b.width || !b.height) continue;
+          if (!isFloatingPlotText(svg, t, b, vb)) continue;
+
+          // Always apply crisp background halo so no stroke visually slices through glyphs
+          t.style.paintOrder = 'stroke fill';
+          t.style.stroke = 'var(--bg)';
+          t.style.strokeWidth = '4.5px';
+          t.style.strokeLinejoin = 'round';
+
+          const pad = 3;
+          const baseHits = countCurveHits(curvePts, b.x - pad, b.y - pad, b.x + b.width + pad, b.y + b.height + pad);
+          if (baseHits === 0) continue;
+
+          let bestOffset = [0, 0];
+          let bestHits = baseHits;
+          for (let c = 0; c < candidates.length; c++) {
+            const dx = candidates[c][0];
+            const dy = candidates[c][1];
+            const nx0 = b.x + dx;
+            const ny0 = b.y + dy;
+            const nx1 = nx0 + b.width;
+            const ny1 = ny0 + b.height;
+            if (nx0 < vb.x + 8 || nx1 > vb.x + vb.w - 8 || ny0 < vb.y + 6 || ny1 > vb.y + vb.h - 24) {
+              continue;
+            }
+            const candBox = { x: nx0, y: ny0, width: b.width, height: b.height };
+            let hitsText = false;
+            for (let j = 0; j < boxes.length; j++) {
+              if (j === i || !boxes[j]) continue;
+              if (boxesOverlap(candBox, boxes[j])) {
+                hitsText = true;
+                break;
               }
-            } catch (e) {}
+            }
+            if (hitsText) continue;
+            const hCount = countCurveHits(curvePts, nx0 - pad, ny0 - pad, nx1 + pad, ny1 + pad);
+            if (hCount < bestHits) {
+              bestHits = hCount;
+              bestOffset = [dx, dy];
+              if (bestHits === 0) break;
+            }
+          }
+          if (bestOffset[0] !== 0 || bestOffset[1] !== 0) {
+            shiftTextNode(t, bestOffset[0], bestOffset[1]);
+            try { boxes[i] = t.getBBox(); } catch (e) {}
           }
         }
       }
@@ -341,14 +514,29 @@ export function buildSandboxSrcDoc(
         const h = Math.ceil((root ? root.getBoundingClientRect().height : document.body.scrollHeight) + 6);
         window.parent.postMessage({ type: 'DIL_RESIZE', height: Math.max(140, Math.min(1200, h)) }, '*');
       }
+      let __isFitting = false;
+      let __mutTimer = null;
       function fitAndReport() {
-        fitSvgViewBoxes();
-        reportHeight();
+        if (__isFitting) return;
+        __isFitting = true;
+        try {
+          fitSvgViewBoxes();
+          reportHeight();
+        } finally {
+          __isFitting = false;
+        }
       }
       window.__fitAndReport = fitAndReport;
       const rootEl = document.getElementById('sandbox-root');
       if (typeof ResizeObserver !== 'undefined' && rootEl) {
         new ResizeObserver(reportHeight).observe(rootEl);
+      }
+      if (typeof MutationObserver !== 'undefined' && rootEl) {
+        new MutationObserver(function() {
+          if (__isFitting) return;
+          if (__mutTimer) clearTimeout(__mutTimer);
+          __mutTimer = setTimeout(fitAndReport, 40);
+        }).observe(rootEl, { childList: true, subtree: true, characterData: true });
       }
       window.addEventListener('load', function() {
         fitAndReport();
@@ -427,7 +615,7 @@ export const SandboxView: React.FC<SandboxViewProps> = ({
     <div className="my-3 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)]">
       <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2">
         <span className="text-[12.5px] font-semibold text-[var(--ink-primary)]">
-          {title || (kind === 'svg' ? 'SVG 图形视图' : 'HTML 交互视图')}
+          <InlineMathText text={title || (kind === 'svg' ? 'SVG 图形视图' : 'HTML 交互视图')} />
         </span>
         <div className="flex items-center gap-1.5">
           {!isStreamingIncomplete && (

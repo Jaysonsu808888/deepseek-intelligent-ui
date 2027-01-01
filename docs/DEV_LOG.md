@@ -241,3 +241,24 @@
 
 ### 3. 测试与构建验证
 - 新增 `tests/v16Features.test.ts`（8 条用例），双端 `typecheck` 0 报错，全量 **10 个测试套件、76/76 条用例全部通过**，生产构建成功。
+
+---
+
+## 十二、V1.7.0 迭代开发日志（2026-12-31）
+
+### 1. 迭代来源
+1. 参考 `wzc520pyfm/open-intelligent-ui`（`DESIGN.md` 令牌 + `checkMarkup` 静态检查修复环）、`thesysdev/generative-ui-bench`（5 维可靠性评分）、OpenAI Intelligent UI 架构与中文深度拆解，进一步对齐 ChatGPT Intelligent UI 并针对 DeepSeek 优化。
+2. 优化软件启动与连接模型/回复启动速度，让首字更轻更快。
+3. 修复回答生成界面中曲线穿过文字造成的遮挡（截图 `上升沿对比` 中橙色曲线压住 `τ = 180.0 ns → 63.2%`）。
+4. 按 `/frontend-pro-stack` 规范，使用 `radix-ui`、`motion`、`cmdk` 升级非聊天面板按键与全局命令面板。
+
+### 2. 核心实现与关键决策
+- **统一设计令牌与语义校验评分 (`DESIGN.md`, `designTokens.ts`, `evaluator.ts`)**：提炼浅/深色令牌注入沙箱 iframe；静态检查 `stateKey`、流程图/框图边端点、`Quiz.answerIndex`、`WaveformChart.xDomain` 与下标 `<tspan x="...">`，并与 1 轮自修复环联动；在诊断面板展示 `可靠性评分 XX/100` 与 `首字延迟`。
+- **启动/连接/流式提速**：
+  - `store.ts` 增加内存缓存，避免重复同步读盘；`main/index.ts` 先建窗后按需初始化 Sentry，并在 250ms 后异步预热 DeepSeek `HEAD /models` 连接。
+  - 新增 `极速 (off)` 思考档位（`thinking: { type: 'disabled' }`，HTTP 400 自动回退去掉 `thinking`）。
+  - 主进程增加 **28ms SSE 合并批处理**（首 token 0ms 直发），渲染层流式增量期间跳过写盘，并空闲预热 QuickJS Worker。
+  - `MessageTurn` 拆出独立 `LiveDurationText` 叶节点，`RenderedCompiledDoc` 套 `React.memo`，杜绝 100ms 定时器反复重绘整棵组件树；提示词精简约 35%。
+- **沙箱防遮挡 (`SandboxView.tsx`, `WaveformChart.tsx`)**：实现 `data-orig-x/y` 幂等锚点、4 轮文字防撞、曲线点采样与候选偏移避让、`paint-order: stroke fill` 背景光晕与 `MutationObserver` 动态重排；`WaveformChart` 改用 `useId()` 唯一 `clipPath` 并支持 `annotations` 不透明胶囊标注。
+- **非聊天区控件重塑 (`ChromeControls.tsx`, `CommandPalette.tsx`, `App.tsx`)**：按需安装 `radix-ui`、`motion`、`cmdk`；落地 `Ctrl+K` 全局命令面板、弹簧 `layoutId` 分段胶囊、微光泽 `新建对话 (Ctrl+N)`、快捷键 Tooltip 与 Radix `DropdownMenu` 上传菜单。
+- **测试与验证**：新增 `tests/v17Features.test.ts`（10 条用例），双端 `typecheck` 0 报错，全量 **11 个测试套件、86/86 条用例全部通过**。

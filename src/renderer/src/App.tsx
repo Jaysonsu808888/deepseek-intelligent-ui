@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { motion, MotionConfig } from 'motion/react'
+import { DropdownMenu, Tooltip } from 'radix-ui'
 import {
   ArrowUp,
   Bell,
@@ -9,7 +11,6 @@ import {
   LayoutGrid,
   Loader2,
   MessageSquare,
-  MessageSquarePlus,
   PanelLeft,
   Pencil,
   Play,
@@ -59,6 +60,15 @@ import { FeedbackModal } from './components/app/FeedbackModal'
 import { UpdateModal } from './components/app/UpdateModal'
 import { SymbolLibraryModal } from './components/app/SymbolLibraryModal'
 import { CloseConfirmModal } from './components/app/CloseConfirmModal'
+import { CommandPalette } from './components/app/CommandPalette'
+import {
+  AppTooltip,
+  ChromeIconButton,
+  CommandTriggerButton,
+  ShimmerNewChatButton,
+  SpringSegmentedControl
+} from './components/ui/ChromeControls'
+import { sandboxClient } from './engine/sandboxClient'
 import { initRendererSentry } from './sentry'
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -160,13 +170,13 @@ export default function App() {
 
   const [input, setInput] = useState('')
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([])
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false)
   const [isDraggingFile, setIsDraggingFile] = useState(false)
   const [editingConvId, setEditingConvId] = useState<string | null>(null)
   const [editingTitle, setEditingTitle] = useState('')
   const [summarizingConvIds, setSummarizingConvIds] = useState<Set<string>>(() => new Set())
 
   const [streamingReqId, setStreamingReqId] = useState<string | null>(null)
+  const [commandOpen, setCommandOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [symbolLibOpen, setSymbolLibOpen] = useState(false)
   const [closeConfirmOpen, setCloseConfirmOpen] = useState(false)
@@ -181,7 +191,6 @@ export default function App() {
   const scrollEndRef = useRef<HTMLDivElement | null>(null)
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const viewStateMapRef = useRef<Map<string, ViewStateSnapshot>>(new Map())
-  const attachMenuRef = useRef<HTMLDivElement | null>(null)
   const dragDepthRef = useRef(0)
   const skipBlurSaveRef = useRef(false)
   const summarizingInFlightRef = useRef<Set<string>>(new Set())
@@ -211,17 +220,19 @@ export default function App() {
     document.documentElement.classList.toggle('dark', isDark)
   }, [isDark])
 
-  // Close attach popover on outside click
+  // Pre-warm QuickJS WASM sandbox worker during idle time
   useEffect(() => {
-    if (!attachMenuOpen) return
-    const onMouseDown = (e: MouseEvent) => {
-      if (attachMenuRef.current && !attachMenuRef.current.contains(e.target as Node)) {
-        setAttachMenuOpen(false)
-      }
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
     }
-    window.addEventListener('mousedown', onMouseDown)
-    return () => window.removeEventListener('mousedown', onMouseDown)
-  }, [attachMenuOpen])
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => sandboxClient.warmup(), { timeout: 2500 })
+      return () => win.cancelIdleCallback?.(id)
+    }
+    const timer = setTimeout(() => sandboxClient.warmup(), 1200)
+    return () => clearTimeout(timer)
+  }, [])
 
   const showToast = useCallback((msg: string) => {
     setToast(msg)
@@ -328,10 +339,24 @@ export default function App() {
   )
   summarizeTitleRef.current = summarizeConversationTitleAsync
 
-  // Global keyboard shortcuts for page zoom (Ctrl+= / Ctrl++ / Ctrl+- / Ctrl+0)
+  // Global keyboard shortcuts (Ctrl+N new chat, Ctrl+B sidebar, Ctrl+=/- /0 zoom)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      const lower = e.key.toLowerCase()
+      if (lower === 'n') {
+        e.preventDefault()
+        setActiveConvId(null)
+        setInput('')
+        setPendingAttachments([])
+        schedulePersistConversations(conversationsRef.current, null)
+        return
+      }
+      if (lower === 'b') {
+        e.preventDefault()
+        setSidebarOpen((v) => !v)
+        return
+      }
       const curr = settingsRef.current.pageZoom ?? 100
       let next: number | null = null
       if (e.key === '=' || e.key === '+' || e.code === 'Equal' || e.code === 'NumpadAdd') {
@@ -351,13 +376,14 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [showToast])
+  }, [schedulePersistConversations, showToast])
 
   const mutateAssistantMessage = useCallback(
     (
       conversationId: string,
       messageId: string,
-      updater: (msg: ChatMessage) => ChatMessage
+      updater: (msg: ChatMessage) => ChatMessage,
+      persist = true
     ) => {
       setConversations((prev) => {
         const next = prev.map((c) => {
@@ -368,7 +394,9 @@ export default function App() {
             messages: c.messages.map((m) => (m.id === messageId ? updater(m) : m))
           }
         })
-        schedulePersistConversations(next, activeConvIdRef.current ?? conversationId)
+        if (persist) {
+          schedulePersistConversations(next, activeConvIdRef.current ?? conversationId)
+        }
         return next
       })
     },
@@ -507,11 +535,16 @@ export default function App() {
           meta.thinkingStartedAt = ts
         }
         meta.rawReasoning += ev.delta
-        mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
-          ...m,
-          reasoningContent: meta.rawReasoning,
-          thinkingStartedAt: m.thinkingStartedAt ?? meta.thinkingStartedAt
-        }))
+        mutateAssistantMessage(
+          meta.conversationId,
+          meta.assistantMessageId,
+          (m) => ({
+            ...m,
+            reasoningContent: meta.rawReasoning,
+            thinkingStartedAt: m.thinkingStartedAt ?? meta.thinkingStartedAt
+          }),
+          false
+        )
         return
       }
 
@@ -521,19 +554,29 @@ export default function App() {
           if (meta.thinkingStartedAt && meta.thinkingMs === undefined) {
             meta.thinkingMs = Math.max(0, Date.now() - meta.thinkingStartedAt)
           }
-          mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
-            ...m,
-            content: meta.rawContent,
-            thinkingMs: m.thinkingMs ?? meta.thinkingMs,
-            status: 'streaming',
-            statusNote: undefined
-          }))
+          mutateAssistantMessage(
+            meta.conversationId,
+            meta.assistantMessageId,
+            (m) => ({
+              ...m,
+              content: meta.rawContent,
+              thinkingMs: m.thinkingMs ?? meta.thinkingMs,
+              status: 'streaming',
+              statusNote: undefined
+            }),
+            false
+          )
         } else {
-          mutateAssistantMessage(meta.conversationId, meta.assistantMessageId, (m) => ({
-            ...m,
-            status: 'repairing',
-            statusNote: '正在接收修复结果...'
-          }))
+          mutateAssistantMessage(
+            meta.conversationId,
+            meta.assistantMessageId,
+            (m) => ({
+              ...m,
+              status: 'repairing',
+              statusNote: '正在接收修复结果...'
+            }),
+            false
+          )
         }
         return
       }
@@ -659,6 +702,7 @@ export default function App() {
           content: meta.rawContent,
           reasoningContent: meta.rawReasoning || m.reasoningContent,
           elapsedMs: ev.elapsedMs,
+          firstTokenMs: ev.firstTokenMs ?? m.firstTokenMs,
           thinkingMs: m.thinkingMs ?? meta.thinkingMs,
           status: 'done',
           statusNote: undefined,
@@ -787,7 +831,6 @@ export default function App() {
   }
 
   const handlePickAttachments = async (mode: 'image' | 'document' | 'code') => {
-    setAttachMenuOpen(false)
     try {
       const { attachments, errors } = await window.deepseekUI.pickAttachments(mode)
       if (attachments.length > 0) {
@@ -1115,39 +1158,34 @@ export default function App() {
   }
 
   return (
-    <div className="flex h-full overflow-hidden bg-[var(--bg-main)] text-[var(--ink-primary)]">
-      {/* Collapsible Left Sidebar */}
-      {sidebarOpen && (
-        <aside className="flex w-[262px] shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)]">
-          <div className="flex items-center justify-between px-3 py-3">
-            <div className="flex items-center gap-2">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--accent-bg)] text-[11px] font-bold text-[var(--accent-fg)]">
-                D
-              </span>
-              <span className="truncate text-[13px] font-semibold tracking-tight text-[var(--ink-primary)]">
-                Deepseek Intelligent UI
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(false)}
-              className="rounded-lg p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-              title="收起侧边栏"
-            >
-              <PanelLeft className="h-4 w-4" />
-            </button>
-          </div>
+    <MotionConfig reducedMotion="user">
+      <Tooltip.Provider delayDuration={260} skipDelayDuration={120}>
+        <div className="flex h-full overflow-hidden bg-[var(--bg-main)] text-[var(--ink-primary)]">
+          {/* Collapsible Left Sidebar */}
+          {sidebarOpen && (
+            <aside className="flex w-[264px] shrink-0 flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)]">
+              <div className="flex items-center justify-between px-3 py-3">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--accent-bg)] text-[11px] font-bold text-[var(--accent-fg)] shadow-2xs">
+                    D
+                  </span>
+                  <span className="truncate text-[13px] font-semibold tracking-tight text-[var(--ink-primary)]">
+                    Deepseek Intelligent UI
+                  </span>
+                </div>
+                <ChromeIconButton
+                  label="收起侧边栏"
+                  shortcut="Ctrl+B"
+                  tooltipSide="right"
+                  onClick={() => setSidebarOpen(false)}
+                >
+                  <PanelLeft className="h-4 w-4" />
+                </ChromeIconButton>
+              </div>
 
-          <div className="px-2.5 pb-2">
-            <button
-              type="button"
-              onClick={handleNewChat}
-              className="flex w-full items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3 py-2 text-[13px] font-medium text-[var(--ink-primary)] shadow-2xs transition-colors hover:bg-[var(--bg-hover)]"
-            >
-              <MessageSquarePlus className="h-4 w-4" />
-              新建对话
-            </button>
-          </div>
+              <div className="px-2.5 pb-2">
+                <ShimmerNewChatButton onClick={handleNewChat} />
+              </div>
 
           <div className="flex-1 select-none overflow-y-auto px-2 py-1">
             {conversations.length === 0 ? (
@@ -1248,35 +1286,44 @@ export default function App() {
                         {!isEditing && (
                           <span className="ml-0.5 hidden shrink-0 items-center gap-0.5 group-hover:flex">
                             {!conv.isDemo && !activeAssistant && conv.titleSource !== 'user' && (
+                              <AppTooltip content="AI 重新总结标题" side="top">
+                                <button
+                                  type="button"
+                                  disabled={isSummarizing}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    void summarizeConversationTitleAsync(conv.id, true)
+                                  }}
+                                  aria-label="AI 重新总结标题"
+                                  className="rounded p-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-main)] hover:text-[var(--ink-primary)] disabled:opacity-50"
+                                  title="AI 重新总结标题"
+                                >
+                                  <Sparkles className={`h-3 w-3 ${isSummarizing ? 'animate-pulse' : ''}`} />
+                                </button>
+                              </AppTooltip>
+                            )}
+                            <AppTooltip content="重命名对话" side="top">
                               <button
                                 type="button"
-                                disabled={isSummarizing}
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  void summarizeConversationTitleAsync(conv.id, true)
-                                }}
-                                className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-main)] hover:text-[var(--ink-primary)] disabled:opacity-50"
-                                title="AI 重新总结标题"
+                                onClick={(e) => startRename(conv, e)}
+                                aria-label="重命名对话"
+                                className="rounded p-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-main)] hover:text-[var(--ink-primary)]"
+                                title="重命名对话"
                               >
-                                <Sparkles className={`h-3 w-3 ${isSummarizing ? 'animate-pulse' : ''}`} />
+                                <Pencil className="h-3 w-3" />
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={(e) => startRename(conv, e)}
-                              className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-main)] hover:text-[var(--ink-primary)]"
-                              title="重命名对话"
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteConversation(conv.id, e)}
-                              className="rounded p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-main)] hover:text-red-500"
-                              title="删除对话"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
+                            </AppTooltip>
+                            <AppTooltip content="删除对话" side="top">
+                              <button
+                                type="button"
+                                onClick={(e) => handleDeleteConversation(conv.id, e)}
+                                aria-label="删除对话"
+                                className="rounded p-1 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-main)] hover:text-red-500"
+                                title="删除对话"
+                              >
+                                <Trash2 className="h-3 w-3" />
+                              </button>
+                            </AppTooltip>
                           </span>
                         )}
                       </div>
@@ -1287,13 +1334,22 @@ export default function App() {
             )}
           </div>
 
-          {/* Sidebar footer: balance + ops actions */}
+          {/* Sidebar footer: balance + tactile ops dock */}
           <div className="space-y-1.5 border-t border-[var(--border-hairline)] p-2.5 text-[12px]">
             {keyStatus.configured ? (
-              <div className="flex items-center justify-between rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5">
+              <div className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5 shadow-2xs">
                 <span className="flex items-center gap-1.5 text-[var(--ink-secondary)]">
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      balance?.ok
+                        ? 'bg-emerald-500'
+                        : balance?.error
+                          ? 'bg-amber-500'
+                          : 'bg-[var(--border-strong)]'
+                    }`}
+                  />
                   <Wallet className="h-3.5 w-3.5" />
-                  <span className="tabular-nums text-[var(--ink-primary)]">
+                  <span className="tabular-nums font-medium text-[var(--ink-primary)]">
                     {balance?.ok && balance.primaryCny
                       ? `¥${balance.primaryCny.total_balance}`
                       : balance?.error
@@ -1301,60 +1357,75 @@ export default function App() {
                         : '点击查余额'}
                   </span>
                 </span>
-                <button
-                  type="button"
+                <ChromeIconButton
+                  label="刷新余额"
+                  tooltipSide="top"
                   onClick={() => void refreshBalance()}
-                  className="rounded p-0.5 text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                  title="刷新余额"
+                  className="p-1"
                 >
                   <RefreshCw className={`h-3 w-3 ${balanceLoading ? 'animate-spin' : ''}`} />
-                </button>
+                </ChromeIconButton>
               </div>
             ) : (
-              <button
+              <motion.button
                 type="button"
+                whileTap={{ scale: 0.98 }}
                 onClick={() => setSettingsOpen(true)}
-                className="flex w-full items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5 text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                className="flex w-full items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] shadow-2xs transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 填入 DeepSeek API Key
-              </button>
+              </motion.button>
             )}
 
-            <div className="grid grid-cols-4 gap-0.5 text-[11.5px]">
-              <button
-                type="button"
-                onClick={() => setSymbolLibOpen(true)}
-                className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-                title="浏览内置标准电路元件与通用符号库"
-              >
-                <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
-                图元
-              </button>
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-              >
-                <Settings className="h-3.5 w-3.5 shrink-0" />
-                设置
-              </button>
-              <button
-                type="button"
-                onClick={() => setFeedbackOpen(true)}
-                className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-              >
-                <Bell className="h-3.5 w-3.5 shrink-0" />
-                反馈
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCheckUpdates()}
-                className="flex items-center justify-center rounded-lg px-1 py-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-                title="检查更新"
-              >
-                <span className="tabular-nums">v{runtimeInfo?.appVersion || APP_CONFIG.version}</span>
-              </button>
+            <div className="grid grid-cols-4 gap-0.5 rounded-xl border border-[var(--border-hairline)]/80 bg-[var(--bg-main)]/75 p-0.5 text-[11.5px]">
+              <AppTooltip content="内置 44 类电路元件与符号库" side="top">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => setSymbolLibOpen(true)}
+                  className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
+                  图元
+                </motion.button>
+              </AppTooltip>
+              <AppTooltip content="设置、主题与页面缩放" side="top">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => setSettingsOpen(true)}
+                  className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  <Settings className="h-3.5 w-3.5 shrink-0" />
+                  设置
+                </motion.button>
+              </AppTooltip>
+              <AppTooltip content="反馈问题或导出反馈包" side="top">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => setFeedbackOpen(true)}
+                  className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                >
+                  <Bell className="h-3.5 w-3.5 shrink-0" />
+                  反馈
+                </motion.button>
+              </AppTooltip>
+              <AppTooltip content="检查软件更新" side="top">
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => void handleCheckUpdates()}
+                  className="relative flex items-center justify-center rounded-lg px-1 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  title="检查更新"
+                >
+                  <span className="tabular-nums">v{runtimeInfo?.appVersion || APP_CONFIG.version}</span>
+                  {(updateState.status === 'available' || updateState.status === 'downloaded') && (
+                    <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-[var(--accent-blue)]" />
+                  )}
+                </motion.button>
+              </AppTooltip>
             </div>
           </div>
         </aside>
@@ -1381,79 +1452,41 @@ export default function App() {
           </div>
         )}
 
-        {/* Top Bar: model + reasoning effort switchers */}
-        <header className="flex h-[54px] shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-4">
-          <div className="flex items-center gap-2">
+        {/* Top Bar: model + command palette + reasoning effort switchers */}
+        <header className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4">
+          <div className="flex min-w-0 items-center gap-2">
             {!sidebarOpen && (
-              <button
-                type="button"
+              <ChromeIconButton
+                label="展开侧边栏"
+                shortcut="Ctrl+B"
                 onClick={() => setSidebarOpen(true)}
-                className="rounded-lg p-1.5 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
-                title="展开侧边栏"
               >
                 <PanelLeft className="h-4 w-4" />
-              </button>
+              </ChromeIconButton>
             )}
 
-            {/* Model selector */}
-            <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 text-[12px]">
-              {MODEL_OPTIONS.map((m) => {
-                const active = settings.model === m.id
-                return (
-                  <button
-                    key={m.id}
-                    type="button"
-                    title={m.description}
-                    onClick={() => void handleSaveSettings({ model: m.id as ModelId })}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition-colors ${
-                      active
-                        ? 'bg-[var(--bg-main)] text-[var(--ink-primary)] shadow-2xs'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    <span>{m.label}</span>
-                    <span
-                      className={`rounded px-1 text-[10px] ${
-                        active
-                          ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
-                          : 'bg-[var(--bg-hover)] text-[var(--ink-secondary)]'
-                      }`}
-                    >
-                      {m.badge}
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
+            <SpringSegmentedControl<ModelId>
+              layoutId="topbar-model-pill"
+              tone="surface"
+              value={settings.model}
+              options={MODEL_OPTIONS}
+              onChange={(nextModel) => void handleSaveSettings({ model: nextModel })}
+            />
           </div>
 
-          {/* Reasoning Effort selector */}
-          <div className="flex items-center gap-2">
-            <span className="hidden text-[11.5px] text-[var(--ink-secondary)] sm:inline">
+          <div className="flex shrink-0 items-center gap-2">
+            <CommandTriggerButton onClick={() => setCommandOpen(true)} />
+            <span className="hidden text-[11.5px] text-[var(--ink-secondary)] xl:inline">
               思考强度
             </span>
-            <div className="inline-flex rounded-xl bg-[var(--bg-subtle)] p-0.5 text-[11.5px]">
-              {REASONING_EFFORT_OPTIONS.map((opt) => {
-                const active = settings.reasoningEffort === opt.id
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    title={opt.description}
-                    onClick={() =>
-                      void handleSaveSettings({ reasoningEffort: opt.id as ReasoningEffortUI })
-                    }
-                    className={`rounded-lg px-2.5 py-1 font-medium transition-colors ${
-                      active
-                        ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                )
-              })}
-            </div>
+            <SpringSegmentedControl<ReasoningEffortUI>
+              layoutId="topbar-effort-pill"
+              tone="accent"
+              size="sm"
+              value={settings.reasoningEffort}
+              options={REASONING_EFFORT_OPTIONS}
+              onChange={(nextEffort) => void handleSaveSettings({ reasoningEffort: nextEffort })}
+            />
           </div>
         </header>
 
@@ -1658,22 +1691,29 @@ export default function App() {
               )}
 
               <div className="flex items-end gap-2">
-                {/* Attach + button & popover */}
-                <div ref={attachMenuRef} className="relative shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setAttachMenuOpen((v) => !v)}
-                    className="flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] text-[var(--ink-primary)] transition-colors hover:bg-[var(--bg-hover)]"
-                    title="上传图片或文档（也支持粘贴图片与拖拽）"
-                  >
-                    <Plus className="h-4.5 w-4.5" />
-                  </button>
-                  {attachMenuOpen && (
-                    <div className="absolute bottom-11 left-0 z-30 w-[264px] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] p-1.5 shadow-xl">
-                      <button
-                        type="button"
-                        onClick={() => void handlePickAttachments('image')}
-                        className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                {/* Attach + button powered by Radix DropdownMenu */}
+                <DropdownMenu.Root>
+                  <DropdownMenu.Trigger asChild>
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.94 }}
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] text-[var(--ink-primary)] transition-colors outline-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+                      title="上传图片或文档（也支持粘贴图片与拖拽）"
+                      aria-label="上传附件"
+                    >
+                      <Plus className="h-4.5 w-4.5" />
+                    </motion.button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      side="top"
+                      align="start"
+                      sideOffset={8}
+                      className="z-40 w-[268px] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-1.5 shadow-xl outline-none"
+                    >
+                      <DropdownMenu.Item
+                        onSelect={() => void handlePickAttachments('image')}
+                        className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none data-[highlighted]:bg-[var(--bg-hover)]"
                       >
                         <ImageIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
                         <div className="min-w-0">
@@ -1682,11 +1722,10 @@ export default function App() {
                             PNG / JPG / WebP / GIF / BMP（可粘贴）
                           </div>
                         </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handlePickAttachments('document')}
-                        className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        onSelect={() => void handlePickAttachments('document')}
+                        className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none data-[highlighted]:bg-[var(--bg-hover)]"
                       >
                         <FileText className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
                         <div className="min-w-0">
@@ -1695,11 +1734,10 @@ export default function App() {
                             PDF / Word(.docx,.doc) / PPT / Excel / EPUB / RTF / ODT
                           </div>
                         </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handlePickAttachments('code')}
-                        className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--bg-hover)]"
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        onSelect={() => void handlePickAttachments('code')}
+                        className="flex w-full cursor-pointer items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none data-[highlighted]:bg-[var(--bg-hover)]"
                       >
                         <Code2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--ink-secondary)]" />
                         <div className="min-w-0">
@@ -1708,10 +1746,10 @@ export default function App() {
                             MD / TXT / CSV / JSON / TeX / Notebook / C·Py·Verilog / .cir
                           </div>
                         </div>
-                      </button>
-                    </div>
-                  )}
-                </div>
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
 
                 <textarea
                   rows={1}
@@ -1759,6 +1797,31 @@ export default function App() {
       </main>
 
       {/* Modals */}
+      <CommandPalette
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        conversations={conversations}
+        currentModel={settings.model}
+        currentEffort={settings.reasoningEffort}
+        currentTheme={settings.theme || 'light'}
+        pageZoom={settings.pageZoom ?? 100}
+        onNewChat={handleNewChat}
+        onToggleSidebar={() => setSidebarOpen((v) => !v)}
+        onOpenSymbolLib={() => setSymbolLibOpen(true)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenFeedback={() => setFeedbackOpen(true)}
+        onCheckUpdates={() => void handleCheckUpdates()}
+        onRefreshBalance={() => void refreshBalance()}
+        onSelectModel={(m) => void handleSaveSettings({ model: m })}
+        onSelectEffort={(eff) => void handleSaveSettings({ reasoningEffort: eff })}
+        onSelectTheme={(t) => void handleSaveSettings({ theme: t })}
+        onZoomChange={(z) => {
+          void handleSaveSettings({ pageZoom: z })
+          showToast(`页面缩放：${z}%`)
+        }}
+        onSelectConversation={(id) => setActiveConvId(id)}
+      />
+
       <SettingsModal
         open={settingsOpen}
         settings={settings}
@@ -1812,6 +1875,8 @@ export default function App() {
           {toast}
         </div>
       )}
-    </div>
+        </div>
+      </Tooltip.Provider>
+    </MotionConfig>
   )
 }

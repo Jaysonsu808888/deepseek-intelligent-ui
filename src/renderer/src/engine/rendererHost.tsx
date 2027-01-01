@@ -11,7 +11,12 @@ import {
 import { SymbolTable } from '@renderer/components/catalog/SymbolTable'
 import { TruthTable } from '@renderer/components/catalog/TruthTable'
 import type { SymbolTableEntry, SymbolTablePreset } from '@shared/ui-engine/symbolCatalog'
-import { WaveformChart, type WaveformMarkerDef, type WaveformSeriesDef } from '@renderer/components/catalog/WaveformChart'
+import {
+  WaveformChart,
+  type WaveformAnnotationDef,
+  type WaveformMarkerDef,
+  type WaveformSeriesDef
+} from '@renderer/components/catalog/WaveformChart'
 import { ComparePanel, DataTable, type CompareColumn } from '@renderer/components/catalog/ComparePanel'
 import { Timeline, type TimelineItem } from '@renderer/components/catalog/Timeline'
 import {
@@ -51,6 +56,24 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
       {nodes.map((node, idx) => {
         if (node.kind === 'markdown') {
           return <MarkdownBlock key={`md-${idx}`} text={node.text} />
+        }
+
+        if (node.kind === 'streaming-skeleton') {
+          return (
+            <div
+              key={`sk-${idx}`}
+              className="my-3 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 p-4"
+            >
+              <div className="flex items-center gap-2 text-[12px] font-medium text-[var(--ink-secondary)]">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--accent-blue)]" />
+                <span>正在流式构建 &lt;{node.name}&gt;...</span>
+              </div>
+              <div className="mt-3 space-y-2 animate-pulse">
+                <div className="h-3 w-2/5 rounded bg-[var(--border-hairline)]" />
+                <div className="h-16 w-full rounded-lg bg-[var(--border-hairline)]/65" />
+              </div>
+            </div>
+          )
         }
 
         if (node.kind === 'html-sandbox') {
@@ -235,6 +258,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
                 samples={(p.samples as number) || 160}
                 series={p.series as WaveformSeriesDef[]}
                 markers={(p.markers as WaveformMarkerDef[]) || []}
+                annotations={(p.annotations as WaveformAnnotationDef[]) || []}
                 state={state}
                 computed={computed}
                 isDark={isDark}
@@ -364,7 +388,7 @@ export const DilNodeList: React.FC<RenderNodesProps> = ({
   )
 }
 
-export const RenderedCompiledDoc: React.FC<{
+export const RenderedCompiledDoc = React.memo<{
   compiled: CompiledDocument
   degraded?: boolean
   state: Record<string, unknown>
@@ -374,7 +398,7 @@ export const RenderedCompiledDoc: React.FC<{
   oriQuestion?: string
   imageSearchEnabled?: boolean
   onSetState: (key: string, value: unknown) => void
-}> = ({
+}>(({
   compiled,
   degraded,
   state,
@@ -400,4 +424,4 @@ export const RenderedCompiledDoc: React.FC<{
       onSetState={onSetState}
     />
   )
-}
+})

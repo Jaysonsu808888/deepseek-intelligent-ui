@@ -19,8 +19,23 @@ import {
 } from 'lucide-react'
 import type { ChatMessage, MessageViewMode, ViewStateSnapshot } from '@shared/types'
 import { compileMdxDil } from '@shared/ui-engine/streamingCompiler'
+import { evaluateCompiledDocument } from '@shared/ui-engine/evaluator'
 import { useMessageInteractiveState } from '@renderer/engine/stateStore'
 import { RenderedCompiledDoc } from '@renderer/engine/rendererHost'
+
+const LiveDurationText: React.FC<{ startedAt: number; active: boolean }> = ({
+  startedAt,
+  active
+}) => {
+  const [tick, setTick] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => setTick(Date.now()), 100)
+    return () => clearInterval(timer)
+  }, [active])
+  const sec = Math.max(0, tick - startedAt) / 1000
+  return <>{sec.toFixed(1)}s</>
+}
 
 interface MessageTurnProps {
   message: ChatMessage
@@ -52,7 +67,6 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
   const [thinkingOpen, setThinkingOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [previewImage, setPreviewImage] = useState<{ name: string; dataUrl: string } | null>(null)
-  const [nowTick, setNowTick] = useState(() => Date.now())
   const cardRef = useRef<HTMLDivElement | null>(null)
 
   const isStreaming =
@@ -60,22 +74,13 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
     message.status === 'retrying' ||
     message.status === 'repairing'
 
-  useEffect(() => {
-    if (!isStreaming) return
-    const timer = setInterval(() => setNowTick(Date.now()), 100)
-    return () => clearInterval(timer)
-  }, [isStreaming])
-
-  const liveThinkingMs =
-    message.thinkingMs ??
-    (message.thinkingStartedAt ? Math.max(0, nowTick - message.thinkingStartedAt) : 0)
-  const liveTotalMs = isStreaming
-    ? Math.max(0, nowTick - message.createdAt)
-    : (message.elapsedMs ?? 0)
-
   const compiled = useMemo(
     () => compileMdxDil(message.content, { isStreaming }),
     [message.content, isStreaming]
+  )
+  const evaluation = useMemo(
+    () => (isStreaming ? null : evaluateCompiledDocument(compiled)),
+    [compiled, isStreaming]
   )
 
   const { state, computed, sandboxError, setValue, reset, dirtyCount } =
@@ -278,11 +283,25 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bg-bubble)] px-2 py-0.5 text-[10.5px] text-[var(--ink-primary)] tabular-nums">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--accent-bg)]" />
               {message.statusNote ||
-                (message.status === 'repairing'
-                  ? '校验失败，正在自修复...'
-                  : message.reasoningContent && !message.content
-                    ? `深度思考中 · ${(liveThinkingMs / 1000).toFixed(1)}s`
-                    : `生成中 · ${(liveTotalMs / 1000).toFixed(1)}s`)}
+                (message.status === 'repairing' ? (
+                  '校验失败，正在自修复...'
+                ) : message.reasoningContent && !message.content ? (
+                  <>
+                    深度思考中 ·{' '}
+                    {message.thinkingMs !== undefined ? (
+                      `${(message.thinkingMs / 1000).toFixed(1)}s`
+                    ) : (
+                      <LiveDurationText
+                        startedAt={message.thinkingStartedAt ?? message.createdAt}
+                        active={isStreaming}
+                      />
+                    )}
+                  </>
+                ) : (
+                  <>
+                    生成中 · <LiveDurationText startedAt={message.createdAt} active={isStreaming} />
+                  </>
+                ))}
             </span>
           )}
           {!isStreaming && message.elapsedMs ? (
@@ -363,11 +382,23 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
           >
             <span className="inline-flex items-center gap-1.5 tabular-nums">
               <Brain className={`h-3.5 w-3.5 ${isStreaming && !message.content ? 'animate-pulse' : ''}`} />
-              {isStreaming && !message.content
-                ? `正在深度思考 · ${(liveThinkingMs / 1000).toFixed(1)}s`
-                : message.thinkingMs
-                  ? `已深度思考 ${(message.thinkingMs / 1000).toFixed(1)}s · 查看思考过程`
-                  : '查看思考过程'}
+              {isStreaming && !message.content ? (
+                <>
+                  正在深度思考 ·{' '}
+                  {message.thinkingMs !== undefined ? (
+                    `${(message.thinkingMs / 1000).toFixed(1)}s`
+                  ) : (
+                    <LiveDurationText
+                      startedAt={message.thinkingStartedAt ?? message.createdAt}
+                      active={isStreaming}
+                    />
+                  )}
+                </>
+              ) : message.thinkingMs ? (
+                `已深度思考 ${(message.thinkingMs / 1000).toFixed(1)}s · 查看思考过程`
+              ) : (
+                '查看思考过程'
+              )}
             </span>
             {thinkingOpen ? (
               <ChevronDown className="h-3.5 w-3.5" />
@@ -433,7 +464,25 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
 
         {viewMode === 'diagnostics' && (
           <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-4 text-[12.5px]">
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {evaluation && (
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 font-semibold tabular-nums ${
+                    evaluation.score >= 90
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                      : evaluation.score >= 70
+                        ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/15 dark:text-amber-300'
+                        : 'border-red-200 bg-red-50 text-red-700 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-300'
+                  }`}
+                >
+                  可靠性评分 {evaluation.score}/100
+                </span>
+              )}
+              {typeof message.firstTokenMs === 'number' && (
+                <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-0.5 tabular-nums text-[var(--ink-primary)]">
+                  首字延迟 {(message.firstTokenMs / 1000).toFixed(2)}s
+                </span>
+              )}
               <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-0.5 text-[var(--ink-primary)]">
                 已挂载组件：
                 {compiled.usedComponents.length > 0 ? compiled.usedComponents.join(', ') : '纯 Markdown'}
@@ -445,6 +494,31 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
                 阻断错误：{compiled.hasBlockingErrors ? '是' : '否'}
               </span>
             </div>
+
+            {evaluation && (
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                {(
+                  [
+                    ['解析', evaluation.checks.parseOk],
+                    ['渲染', evaluation.checks.rootRendered],
+                    ['引用', evaluation.checks.referencesResolved],
+                    ['布局', evaluation.checks.layoutCompliant],
+                    ['视觉', evaluation.checks.visualSafety]
+                  ] as const
+                ).map(([label, ok]) => (
+                  <span
+                    key={label}
+                    className={`rounded-md border px-2 py-0.5 font-medium ${
+                      ok
+                        ? 'border-emerald-200/80 bg-emerald-50/70 text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300'
+                        : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300'
+                    }`}
+                  >
+                    {ok ? '✓' : '!' } {label}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {hasInteractiveState && (
               <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] p-3">

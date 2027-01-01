@@ -25,11 +25,17 @@ export interface EvalExpressionsRequest {
   computed: Record<string, unknown>
 }
 
+export interface WarmupRequest {
+  id: number
+  type: 'warmup'
+}
+
 export interface EvalWaveformRequest {
   id: number
   type: 'evalWaveform'
   series: Array<{ expr: string }>
   markers: Array<{ xExpr: string }>
+  annotations?: Array<{ xExpr: string; yExpr?: string; seriesIndex?: number }>
   state: Record<string, unknown>
   computed: Record<string, unknown>
   xDomain: [number, number]
@@ -37,7 +43,11 @@ export interface EvalWaveformRequest {
   samples: number
 }
 
-export type WorkerRequest = EvalComputedRequest | EvalExpressionsRequest | EvalWaveformRequest
+export type WorkerRequest =
+  | WarmupRequest
+  | EvalComputedRequest
+  | EvalExpressionsRequest
+  | EvalWaveformRequest
 
 export interface WorkerResponse {
   id: number
@@ -102,6 +112,10 @@ export async function handleSandboxRequest(req: WorkerRequest): Promise<WorkerRe
   try {
     const qjs = await getQuickJs()
 
+    if (req.type === 'warmup') {
+      return { id: req.id, ok: true, data: true }
+    }
+
     if (req.type === 'evalComputed') {
       if (!req.code.trim()) {
         return { id: req.id, ok: true, data: {} }
@@ -157,6 +171,7 @@ export async function handleSandboxRequest(req: WorkerRequest): Promise<WorkerRe
         const __xs = ${JSON.stringify(xs)};
         const __seriesExprs = ${JSON.stringify(req.series.map((s) => s.expr))};
         const __markerExprs = ${JSON.stringify(req.markers.map((m) => m.xExpr))};
+        const __annotations = ${JSON.stringify(req.annotations || [])};
         const __points = __seriesExprs.map(function(expr) {
           const ys = [];
           for (let i = 0; i < __xs.length; i++) {
@@ -178,7 +193,21 @@ export async function handleSandboxRequest(req: WorkerRequest): Promise<WorkerRe
             return null;
           }
         });
-        return JSON.stringify({ xs: __xs, seriesYs: __points, markerXs: __markers });
+        const __annotationPoints = __annotations.map(function(ann) {
+          try {
+            const ax = eval('(' + ann.xExpr + ')');
+            if (typeof ax !== 'number' || !isFinite(ax)) return null;
+            const x = ax;
+            const expr = ann.yExpr ? ann.yExpr : __seriesExprs[ann.seriesIndex || 0];
+            if (!expr) return null;
+            const ay = eval('(' + expr + ')');
+            if (typeof ay !== 'number' || !isFinite(ay)) return null;
+            return { x: ax, y: ay };
+          } catch (e) {
+            return null;
+          }
+        });
+        return JSON.stringify({ xs: __xs, seriesYs: __points, markerXs: __markers, annotationPoints: __annotationPoints });
       })();`
       const rawJson = runInQuickJs(qjs, script)
       return { id: req.id, ok: true, data: typeof rawJson === 'string' ? JSON.parse(rawJson) : null }
