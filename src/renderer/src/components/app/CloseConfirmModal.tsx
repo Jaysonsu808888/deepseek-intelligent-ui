@@ -41,14 +41,14 @@ export const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[3px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="close-confirm-title"
       onClick={onCancel}
     >
       <div
-        className="w-full max-w-[420px] overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-2xl"
+        className="ios-glass-surface w-full max-w-[420px] overflow-hidden rounded-3xl text-[var(--ink-primary)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
@@ -58,7 +58,7 @@ export const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            className="ios-glass-icon-btn rounded-full p-1.5"
             aria-label="取消关闭"
           >
             <X className="h-4 w-4" />
@@ -133,18 +133,18 @@ export const CloseConfirmModal: React.FC<CloseConfirmModalProps> = ({
           </label>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-5 py-3">
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-4 py-1.5 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            className="ios-glass-btn rounded-full px-4 py-1.5 text-[13px] font-medium"
           >
             取消
           </button>
           <button
             type="button"
             onClick={() => onConfirm({ action, remember })}
-            className="rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+            className="ios-glass-btn-primary rounded-full px-4 py-1.5 text-[13px] font-medium"
           >
             确定
           </button>

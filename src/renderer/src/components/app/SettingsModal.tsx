@@ -209,14 +209,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
-      <div className="flex max-h-[88vh] w-full max-w-[560px] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[3px]">
+      <div className="ios-glass-surface flex max-h-[88vh] w-full max-w-[560px] flex-col overflow-hidden rounded-3xl text-[var(--ink-primary)]">
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
           <h2 className="text-[15px] font-semibold">设置</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            className="ios-glass-icon-btn rounded-full p-1.5"
             aria-label="关闭设置"
           >
             <X className="h-4 w-4" />
@@ -588,7 +588,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center justify-between">
               <div className="font-semibold text-[var(--ink-primary)]">软件更新（中国大陆可用）</div>
               <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
-                当前版本 v{runtimeInfo?.appVersion || '1.8.0'}
+                当前版本 v{runtimeInfo?.appVersion || '1.9.0'}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3">
@@ -735,11 +735,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </section>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3">
+        <div className="flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-5 py-3">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-4 py-1.5 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+            className="ios-glass-btn rounded-full px-4 py-1.5 text-[13px] font-medium"
           >
             取消
           </button>
@@ -747,7 +747,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             type="button"
             onClick={handleSaveAll}
             disabled={saving}
-            className="rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50"
+            className="ios-glass-btn-primary rounded-full px-4 py-1.5 text-[13px] font-medium disabled:opacity-50"
           >
             {saving ? '保存中...' : '保存设置'}
           </button>

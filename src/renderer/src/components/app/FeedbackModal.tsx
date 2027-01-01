@@ -191,18 +191,18 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
-      <div className="flex max-h-[88vh] w-full max-w-[600px] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[3px]">
+      <div className="ios-glass-surface flex max-h-[88vh] w-full max-w-[600px] flex-col overflow-hidden rounded-3xl text-[var(--ink-primary)]">
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3">
           <div className="flex items-center gap-3">
             <h2 className="text-[15px] font-semibold">意见反馈</h2>
-            <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-[12px]">
+            <div className="ios-glass-track inline-flex rounded-full p-0.5 text-[12px]">
               <button
                 type="button"
                 onClick={() => setTab('submit')}
-                className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                className={`rounded-full px-3 py-1 font-medium transition-all ${
                   tab === 'submit'
-                    ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                    ? 'ios-glass-lens-accent text-[var(--accent-fg)]'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
@@ -214,9 +214,9 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                   setTab('history')
                   void loadHistory()
                 }}
-                className={`rounded-md px-2.5 py-1 font-medium tabular-nums transition-colors ${
+                className={`rounded-full px-3 py-1 font-medium tabular-nums transition-all ${
                   tab === 'history'
-                    ? 'bg-[var(--accent-bg)] text-[var(--accent-fg)]'
+                    ? 'ios-glass-lens-accent text-[var(--accent-fg)]'
                     : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
                 }`}
               >
@@ -227,7 +227,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            className="ios-glass-icon-btn rounded-full p-1.5"
             aria-label="关闭反馈"
           >
             <X className="h-4 w-4" />
@@ -523,13 +523,13 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3">
+        <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-5 py-3">
           {tab === 'history' ? (
             <div className="ml-auto">
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+                className="ios-glass-btn-primary rounded-full px-4 py-1.5 text-[13px] font-medium"
               >
                 关闭
               </button>
@@ -548,7 +548,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-4 py-1.5 text-[13px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                  className="ios-glass-btn rounded-full px-4 py-1.5 text-[13px] font-medium"
                 >
                   取消
                 </button>
@@ -556,7 +556,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                   type="button"
                   onClick={handlePreview}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50"
+                  className="ios-glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium disabled:opacity-50"
                 >
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   预览将发送内容
@@ -568,7 +568,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
               <button
                 type="button"
                 onClick={() => setStep('edit')}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                className="ios-glass-btn rounded-full px-3.5 py-1.5 text-[12.5px] font-medium"
               >
                 返回修改
               </button>
@@ -576,7 +576,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleCopyMarkdown()}
-                  className="inline-flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                  className="ios-glass-btn inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[12.5px] font-medium"
                 >
                   <Copy className="h-3.5 w-3.5" />
                   复制内容
@@ -585,7 +585,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
                   type="button"
                   onClick={handleSubmit}
                   disabled={busy}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50"
+                  className="ios-glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium disabled:opacity-50"
                 >
                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
                   {preview?.relayConfigured ? '确认提交反馈' : '查看镜像与导出选项'}
@@ -597,7 +597,7 @@ export const FeedbackModal: React.FC<FeedbackModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+                className="ios-glass-btn-primary rounded-full px-4 py-1.5 text-[13px] font-medium"
               >
                 完成
               </button>

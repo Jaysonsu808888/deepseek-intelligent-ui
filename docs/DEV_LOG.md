@@ -262,3 +262,26 @@
 - **沙箱防遮挡 (`SandboxView.tsx`, `WaveformChart.tsx`)**：实现 `data-orig-x/y` 幂等锚点、4 轮文字防撞、曲线点采样与候选偏移避让、`paint-order: stroke fill` 背景光晕与 `MutationObserver` 动态重排；`WaveformChart` 改用 `useId()` 唯一 `clipPath` 并支持 `annotations` 不透明胶囊标注。
 - **非聊天区控件重塑 (`ChromeControls.tsx`, `CommandPalette.tsx`, `App.tsx`)**：按需安装 `radix-ui`、`motion`、`cmdk`；落地 `Ctrl+K` 全局命令面板、弹簧 `layoutId` 分段胶囊、微光泽 `新建对话 (Ctrl+N)`、快捷键 Tooltip 与 Radix `DropdownMenu` 上传菜单。
 - **测试与验证**：新增 `tests/v17Features.test.ts`（10 条用例），双端 `typecheck` 0 报错，全量 **11 个测试套件、86/86 条用例全部通过**。
+
+---
+
+## 十三、V1.9.0 迭代开发日志（2027-01-01）
+
+### 1. 迭代需求（来自 V1.8 验收反馈）
+1. 修复电路图/SVG 沙箱内符号角标不能正确显示（如 `u_gs≈uᵢ`、`gₘu_gs`、`i_b`、`r_be`、`βi_b`、`u_o`、`R₁||R₂||R₃`、`R₆||R₇`）。
+2. 美化回答末尾刺眼的深蓝色 `<Callout tone="info">` 提示卡片，对齐 ChatGPT 中性柔和质感。
+3. 参考 GitHub 开源液态玻璃项目与 Apple iOS 26 HIG，将全软件按键与导航控件升级为液态玻璃风格。
+4. 同步发布新版本（`v1.9.0`）至 GitHub 仓库与 Releases。
+
+### 2. 核心实现与关键决策
+- **SVG 沙箱与电路图角标全量修复 (`SandboxView.tsx`, `circuitSymbols.tsx`)**：
+  - 根因定位：用户截图为 `<SvgView>` 卡片而非 `<CircuitDiagram>`；原先仅运行 `sanitizeSvgSubscriptMarkup()` 剔除错误 `x`，未把裸 ASCII 下标/上标与 `||` 转为 `<tspan dy>` 与 `∥`。
+  - 静态阶段导出 `promoteSvgBareScripts(rawCode)`，单遍正则同时处理下标、上标、LaTeX 希腊命令与并联符 `||`，保留既有 `<tspan dy=...>` 并排除 `a_id`/`x_pos`/`view_state` 等代码标识符；动态阶段在沙箱内嵌脚本增加幂等 `upgradeSvgTextScripts(svg)`（先于 `resolveSvgTextCollisions(svg)` 执行），避免 `MutationObserver` 循环。
+  - `renderCircuitLabel()` 拆离希腊系数前缀（`βi_b` 保持 `β` 正体、`i` 斜体、`b` 下标）并将撇号 `'` 留在基线下标之外（`R_L'`）。
+- **ChatGPT 风格中性 `<Callout>` 与公告栏 (`RichBlocks.tsx`, `UpdateModal.tsx`)**：改用 `border-black/[0.08] bg-[#F7F8FA] dark:border-white/[0.09] dark:bg-[#28292D]` + `24×24` 圆形图标胶囊 + 主前景色正文。
+- **iOS 26 Liquid Glass 设计系统 (`main.css`, `ChromeControls.tsx`, `App.tsx`, `MessageTurn.tsx`, `CommandPalette.tsx`, `SettingsModal.tsx`, `UpdateModal.tsx`, `CloseConfirmModal.tsx`, `FeedbackModal.tsx`, `DESIGN.md`)**：
+  - 将全部 `.ios-glass-*` 类包裹于 `@layer components`（防止覆盖 Tailwind v4 的 `fixed` 定位工具类），使用 `backdrop-filter: blur(20px) saturate(185%)`、masked `::before` 镜面高光边与统一弹簧 `{ stiffness: 460, damping: 32, mass: 0.85 }`。
+  - 升级全软件弹窗、顶栏、侧栏 Dock、下拉菜单、命令面板与消息工具栏按键，并完整保留 V1.8 所有可访问名称与功能。
+
+### 3. 测试与构建验证
+- 新增 `tests/v19Features.test.ts`（8 条用例），双端 `typecheck` 0 报错，全量 **13 个测试套件、101/101 条用例全部通过**，`electron-vite build` 一次构建成功。

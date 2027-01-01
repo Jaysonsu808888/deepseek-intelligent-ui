@@ -90,8 +90,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       open={open}
       onOpenChange={onOpenChange}
       label="全局命令面板"
-      overlayClassName="fixed inset-0 z-[70] bg-black/45 backdrop-blur-[1.5px]"
-      contentClassName="fixed left-1/2 top-[15%] z-[71] w-[calc(100%-2rem)] max-w-[540px] -translate-x-1/2 overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-2xl outline-none"
+      overlayClassName="fixed inset-0 z-[70] bg-black/40 backdrop-blur-[3px]"
+      contentClassName="ios-glass-surface fixed left-1/2 top-[15%] z-[71] w-[calc(100%-2rem)] max-w-[540px] -translate-x-1/2 overflow-hidden rounded-3xl text-[var(--ink-primary)] outline-none"
     >
       <Dialog.Title className="sr-only">全局命令面板</Dialog.Title>
       <Dialog.Description className="sr-only">

@@ -62,6 +62,108 @@ export function repairIncompleteSvgMarkup(rawCode: string): string {
   return code
 }
 
+const SVG_GREEK_CMD_MAP: Record<string, string> = {
+  alpha: 'α',
+  beta: 'β',
+  gamma: 'γ',
+  delta: 'δ',
+  Delta: 'Δ',
+  epsilon: 'ε',
+  theta: 'θ',
+  lambda: 'λ',
+  mu: 'μ',
+  pi: 'π',
+  sigma: 'σ',
+  Sigma: 'Σ',
+  tau: 'τ',
+  phi: 'φ',
+  varphi: 'φ',
+  omega: 'ω',
+  Omega: 'Ω',
+  infty: '∞',
+  parallel: '∥',
+  approx: '≈',
+  times: '×',
+  cdot: '·',
+  pm: '±',
+  le: '≤',
+  ge: '≥',
+  neq: '≠'
+}
+
+const SVG_CODE_SUB_BLOCKLIST = new Set([
+  'id', 'idx', 'ptr', 'pos', 'len', 'cnt', 'num', 'val', 'str', 'key', 'url',
+  'buf', 'err', 'req', 'res', 'src', 'dst', 'fn', 'cb', 'el', 'tmp', 'var',
+  'arg', 'msg', 'cfg', 'ctx'
+])
+
+function transformSvgTextSegment(raw: string): string {
+  if (!raw || !/[_^\\|]/.test(raw)) return raw
+  let text = raw.replace(/\\([A-Za-z]+)(?![A-Za-z])/g, (full, cmd: string) => SVG_GREEK_CMD_MAP[cmd] ?? full)
+  if (!/\b(?:if|while|return)\s*\(|&&/.test(text)) {
+    text = text.replace(/\s*\|\|\s*/g, ' ∥ ')
+  }
+  const scriptRe =
+    /(?<![A-Za-z0-9_])(?:([A-Za-zα-ωΑ-Ω])_(?:\{([^}]{1,8})\}|([A-Za-z0-9]{1,4}))(['′]?)|(\d+|[A-Za-zα-ωΑ-Ω)])\^(?:\{([^}]{1,8})\}|([+-]?[A-Za-z0-9]{1,4})))(?![A-Za-z0-9_])/g
+  return text.replace(
+    scriptRe,
+    (
+      full,
+      subBase: string | undefined,
+      subBraced: string | undefined,
+      subPlain: string | undefined,
+      prime: string | undefined,
+      supBase: string | undefined,
+      supBraced: string | undefined,
+      supPlain: string | undefined
+    ) => {
+      if (subBase !== undefined) {
+        const sub = subBraced ?? subPlain ?? ''
+        if (!sub || (!subBraced && SVG_CODE_SUB_BLOCKLIST.has(sub.toLowerCase()))) return full
+        return `${subBase}<tspan dy="3.2" font-size="0.72em">${sub}</tspan><tspan dy="-3.2" font-size="0.01em">&#8203;</tspan>${prime || ''}`
+      }
+      if (supBase !== undefined) {
+        const sup = supBraced ?? supPlain ?? ''
+        if (!sup) return full
+        return `${supBase}<tspan dy="-4.0" font-size="0.72em">${sup}</tspan><tspan dy="4.0" font-size="0.01em">&#8203;</tspan>`
+      }
+      return full
+    }
+  )
+}
+
+/**
+ * Pure SVG text script promoter exported for unit tests.
+ * Converts bare engineering subscripts/superscripts (`u_gs`, `gₘu_gs`, `i_b`, `r_be`,
+ * `βi_b`, `u_o`, `R_L'`, `10^-3`, `V_{CC}`), LaTeX Greek commands, and parallel `||`
+ * inside SVG `<text>` nodes into inline `<tspan dy>` markup WITHOUT resetting `x`.
+ */
+export function promoteSvgBareScripts(rawCode: string): string {
+  if (!rawCode || !/<text\b/i.test(rawCode)) return rawCode
+  return rawCode.replace(/(<text\b[^>]*>)([\s\S]*?)(<\/text>)/gi, (_full, open: string, inner: string, close: string) => {
+    const upgraded = inner.replace(
+      /(<tspan\b[^>]*>[\s\S]*?<\/tspan>)|([^<]+)/gi,
+      (chunk, tspanBlock: string | undefined, plainText: string | undefined) => {
+        if (tspanBlock !== undefined) {
+          const match = tspanBlock.match(/^(<tspan\b([^>]*)>)([\s\S]*?)(<\/tspan>)$/i)
+          if (!match) return tspanBlock
+          const [, tsOpen, attrs, tsInner, tsClose] = match
+          if (
+            /<tspan\b/i.test(tsInner) ||
+            /\bdy\s*=/i.test(attrs) ||
+            /\bbaseline-shift\s*=/i.test(attrs)
+          ) {
+            return tspanBlock
+          }
+          return `${tsOpen}${transformSvgTextSegment(tsInner)}${tsClose}`
+        }
+        return plainText !== undefined ? transformSvgTextSegment(plainText) : chunk
+      }
+    )
+    return `${open}${upgraded}${close}`
+  })
+}
+
 export function buildSandboxSrcDoc(
   kind: 'html' | 'svg',
   code: string,
@@ -69,7 +171,7 @@ export function buildSandboxSrcDoc(
   viewBox?: string
 ): string {
   const repairedCode = repairIncompleteSvgMarkup(code)
-  const sanitizedCode = sanitizeSvgSubscriptMarkup(repairedCode)
+  const sanitizedCode = promoteSvgBareScripts(sanitizeSvgSubscriptMarkup(repairedCode))
   const bodyHtml =
     kind === 'svg'
       ? sanitizedCode.trim().toLowerCase().startsWith('<svg')
@@ -465,6 +567,109 @@ export function buildSandboxSrcDoc(
         }
       }
 
+      function upgradeSvgTextScripts(svg) {
+        const SVG_NS = 'http://www.w3.org/2000/svg';
+        const GREEK = {
+          alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ',
+          epsilon: 'ε', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π',
+          sigma: 'σ', Sigma: 'Σ', tau: 'τ', phi: 'φ', varphi: 'φ',
+          omega: 'ω', Omega: 'Ω', infty: '∞', parallel: '∥', approx: '≈',
+          times: '×', cdot: '·', pm: '±', le: '≤', ge: '≥', neq: '≠'
+        };
+        const BLOCK = {
+          id: 1, idx: 1, ptr: 1, pos: 1, len: 1, cnt: 1, num: 1, val: 1,
+          str: 1, key: 1, url: 1, buf: 1, err: 1, req: 1, res: 1, src: 1,
+          dst: 1, fn: 1, cb: 1, el: 1, tmp: 1, var: 1, arg: 1, msg: 1, cfg: 1, ctx: 1
+        };
+        const NEED_RE = /[_^\\\\]|\\|\\|/;
+        const SCRIPT_RE = /(?<![A-Za-z0-9_])(?:([A-Za-zα-ωΑ-Ω])_(?:\\{([^}]{1,8})\\}|([A-Za-z0-9]{1,4}))(['′]?)|(\\d+|[A-Za-zα-ωΑ-Ω)])\\^(?:\\{([^}]{1,8})\\}|([+-]?[A-Za-z0-9]{1,4})))(?![A-Za-z0-9_])/g;
+
+        function buildFragment(raw) {
+          let text = raw.replace(/\\\\([A-Za-z]+)(?![A-Za-z])/g, function(full, cmd) {
+            return GREEK[cmd] || full;
+          });
+          if (!/\\b(?:if|while|return)\\s*\\(|&&/.test(text)) {
+            text = text.replace(/\\s*\\|\\|\\s*/g, ' ∥ ');
+          }
+          const frag = document.createDocumentFragment();
+          let last = 0;
+          let changed = text !== raw;
+          SCRIPT_RE.lastIndex = 0;
+          let m;
+          while ((m = SCRIPT_RE.exec(text)) !== null) {
+            const subBase = m[1], subBraced = m[2], subPlain = m[3], prime = m[4];
+            const supBase = m[5], supBraced = m[6], supPlain = m[7];
+            if (subBase !== undefined) {
+              const sub = subBraced !== undefined ? subBraced : (subPlain || '');
+              if (!sub || (!subBraced && BLOCK[sub.toLowerCase()])) continue;
+              if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+              frag.appendChild(document.createTextNode(subBase));
+              const ts = document.createElementNS(SVG_NS, 'tspan');
+              ts.setAttribute('dy', '3.2');
+              ts.setAttribute('font-size', '0.72em');
+              ts.textContent = sub;
+              frag.appendChild(ts);
+              const rst = document.createElementNS(SVG_NS, 'tspan');
+              rst.setAttribute('dy', '-3.2');
+              rst.setAttribute('font-size', '0.01em');
+              rst.textContent = '\\u200B';
+              frag.appendChild(rst);
+              if (prime) frag.appendChild(document.createTextNode(prime));
+              last = m.index + m[0].length;
+              changed = true;
+            } else if (supBase !== undefined) {
+              const sup = supBraced !== undefined ? supBraced : (supPlain || '');
+              if (!sup) continue;
+              if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+              frag.appendChild(document.createTextNode(supBase));
+              const ts = document.createElementNS(SVG_NS, 'tspan');
+              ts.setAttribute('dy', '-4.0');
+              ts.setAttribute('font-size', '0.72em');
+              ts.textContent = sup;
+              frag.appendChild(ts);
+              const rst = document.createElementNS(SVG_NS, 'tspan');
+              rst.setAttribute('dy', '4.0');
+              rst.setAttribute('font-size', '0.01em');
+              rst.textContent = '\\u200B';
+              frag.appendChild(rst);
+              last = m.index + m[0].length;
+              changed = true;
+            }
+          }
+          if (!changed) return null;
+          if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+          return frag;
+        }
+
+        const texts = svg.querySelectorAll('text');
+        for (let i = 0; i < texts.length; i++) {
+          const t = texts[i];
+          const txt = t.textContent || '';
+          if (!NEED_RE.test(txt)) continue;
+          if (t.getAttribute('data-scripts-upgraded') === txt) continue;
+          const children = Array.from(t.childNodes);
+          for (let j = 0; j < children.length; j++) {
+            const node = children[j];
+            if (node.nodeType === 3) {
+              const val = node.nodeValue || '';
+              if (!NEED_RE.test(val)) continue;
+              const frag = buildFragment(val);
+              if (frag) t.replaceChild(frag, node);
+            } else if (node.nodeType === 1 && node.tagName.toLowerCase() === 'tspan') {
+              if (node.getAttribute('dy') || node.getAttribute('baseline-shift') || node.children.length > 0) continue;
+              const val = node.textContent || '';
+              if (!NEED_RE.test(val)) continue;
+              const frag = buildFragment(val);
+              if (frag) {
+                node.textContent = '';
+                node.appendChild(frag);
+              }
+            }
+          }
+          t.setAttribute('data-scripts-upgraded', t.textContent || '');
+        }
+      }
+
       function fitSvgViewBoxes() {
         const root = document.getElementById('sandbox-root');
         if (!root) return;
@@ -481,6 +686,7 @@ export function buildSandboxSrcDoc(
             svg.style.height = 'auto';
             svg.style.maxWidth = '100%';
             svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+            upgradeSvgTextScripts(svg);
             resolveSvgTextCollisions(svg);
             const bbox = svg.getBBox();
             if (!bbox || bbox.width <= 0 || bbox.height <= 0) continue;
@@ -623,13 +829,13 @@ export const SandboxView: React.FC<SandboxViewProps> = ({
               type="button"
               onClick={() => setOverrideCanvasDark((prev) => !(prev ?? isDark))}
               title="切换该卡片的浅底 / 深底画布"
-              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-main)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+              className="ios-glass-btn inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-medium"
             >
               {effectiveDark ? <Sun className="h-3 w-3" /> : <Moon className="h-3 w-3" />}
               {effectiveDark ? '浅底' : '深底'}
             </button>
           )}
-          <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-main)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
+          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2 py-0.5 text-[10px] font-medium text-[var(--ink-secondary)]">
             {kind === 'svg' ? 'SVG 沙箱' : 'HTML 沙箱'}
           </span>
         </div>

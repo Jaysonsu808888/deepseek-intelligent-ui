@@ -45,3 +45,16 @@
 2. 标注点优先使用 `<WaveformChart annotations={[...]} />`（圆点 + 短引线 + 不透明圆角徽标）；自定义 SVG 浮动标签必须添加背景光晕（`paint-order: stroke fill; stroke: var(--bg); stroke-width: 4.5px;`）并与曲线采样点保持最小间距。
 3. 同一页内禁止硬编码重复的 SVG `<clipPath id>`，避免多个图表相互裁切。
 4. 沙箱 `<HtmlView>` / `<SvgView>` 优先复用 `.iui-card`、`.iui-badge`、`.iui-grid`、`.iui-metric`、`.iui-btn` 与语义 CSS 变量，自动兼容浅/深色主题。
+
+## 五、V1.9 苹果 iOS 26 液态玻璃按键与中性提示卡片规范
+
+### 5.1 液态玻璃按钮系统（Liquid Glass）
+- **核心材质**：`backdrop-filter: blur(20px) saturate(185%)`、多层半透明高光底色、通过 `mask-composite: exclude` 绘制的 1px 顶部镜面高光边（`::before`）、内高光 + 柔和环境投影，以及同心全圆角胶囊（`rounded-full`）。
+- **浅/深色语义令牌**：统一定义在 `src/renderer/src/assets/main.css`（`--glass-bg`、`--glass-surface-bg`、`--glass-dock-bg`、`--glass-track-bg`、`--glass-lens-bg`、`--glass-primary-bg`、`--glass-specular`、`--glass-shadow` 等），深色模式严格对齐 ChatGPT `#212121` / `#171717` 灰黑基底。
+- **核心组件与物理手感**：
+  - 复用类：`.ios-glass-surface`、`.ios-glass-header`、`.ios-glass-dock`、`.ios-glass-track`、`.ios-glass-lens`、`.ios-glass-lens-accent`、`.ios-glass-btn`、`.ios-glass-btn-primary`、`.ios-glass-icon-btn`、`.ios-glass-active-row`（包裹于 `@layer components` 以兼容 Tailwind v4 定位工具类）。
+  - 通用原语：`LiquidGlassButton`（`default` / `primary` / `subtle` / `danger`）、`ChromeIconButton`、`ShimmerNewChatButton`、`SpringSegmentedControl`、`CommandTriggerButton`。
+  - 统一弹簧参数：`{ type: 'spring', stiffness: 460, damping: 32, mass: 0.85 }`，遵循 `<MotionConfig reducedMotion="user">`。
+
+### 5.2 ChatGPT 风格中性提示卡（`<Callout>` & 更新公告）
+- 摒弃高饱和深蓝底与全蓝正文；`info` 提示统一采用浅色 `#F7F8FA` / 深色 `#28292D` 中性卡片、`1px` 微边框与 `24×24` 圆形图标胶囊，标题与正文均使用主前景色（`--ink-primary`），确保长段公式与工程角标清晰可读。

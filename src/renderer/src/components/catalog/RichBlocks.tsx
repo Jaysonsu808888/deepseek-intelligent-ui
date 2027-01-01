@@ -660,26 +660,43 @@ export const Callout: React.FC<{
   body?: string
   children?: React.ReactNode
 }> = ({ title, tone = 'neutral', body, children }) => {
-  const toneClass =
+  const surfaceClass =
     tone === 'warn'
-      ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#78350F] dark:border-[#78350F] dark:bg-[#2C2314] dark:text-[#FCD34D]'
+      ? 'border-[#F59E0B]/25 bg-[#FFFBEB]/85 text-[var(--ink-primary)] dark:border-[#FBBF24]/20 dark:bg-[#2C2416]/85'
       : tone === 'info'
-        ? 'border-[#DBEAFE] bg-[#F8FAFC] text-[#1E3A8A] dark:border-[#1E3A8A] dark:bg-[#1A2436] dark:text-[#93C5FD]'
+        ? 'border-black/[0.08] bg-[#F7F8FA] text-[var(--ink-primary)] dark:border-white/[0.09] dark:bg-[#28292D]'
         : 'border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
+  const iconPillClass =
+    tone === 'warn'
+      ? 'bg-[#F59E0B]/15 text-[#B45309] dark:bg-[#FBBF24]/15 dark:text-[#FCD34D]'
+      : tone === 'info'
+        ? 'bg-black/[0.05] text-[#2563EB] dark:bg-white/[0.08] dark:text-[#7DD3FC]'
+        : 'bg-black/[0.05] text-[var(--ink-secondary)] dark:bg-white/[0.08] dark:text-[var(--ink-secondary)]'
   const Icon = tone === 'warn' ? AlertTriangle : Info
 
   return (
-    <div className={`my-3 rounded-xl border px-4 py-3 text-[13.5px] leading-relaxed ${toneClass}`}>
-      <div className="flex items-start gap-2.5">
-        <Icon className="mt-0.5 h-4 w-4 shrink-0 opacity-85" />
+    <div
+      className={`my-3.5 rounded-2xl border px-4 py-3.5 text-[13.5px] leading-[1.68] shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] ${surfaceClass}`}
+    >
+      <div className="flex items-start gap-3">
+        <span
+          className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${iconPillClass}`}
+          aria-hidden="true"
+        >
+          <Icon className="h-3.5 w-3.5" />
+        </span>
         <div className="min-w-0 flex-1">
-          {title && <div className="mb-1 font-semibold">{title}</div>}
+          {title && (
+            <div className="mb-1 text-[13.5px] font-semibold tracking-[-0.01em] text-[var(--ink-primary)]">
+              {title}
+            </div>
+          )}
           {body && (
-            <div className="opacity-90">
+            <div className="text-[var(--ink-primary)]/90">
               <InlineMathText text={body} />
             </div>
           )}
-          {children}
+          {children && <div className="text-[var(--ink-primary)]/90">{children}</div>}
         </div>
       </div>
     </div>

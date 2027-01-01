@@ -1230,10 +1230,10 @@ export default function App() {
                         onKeyDown={(e) => {
                           if (!isEditing && e.key === 'Enter') setActiveConvId(conv.id)
                         }}
-                        className={`group flex cursor-pointer items-center justify-between gap-1 rounded-lg px-2.5 py-2 text-[12.5px] transition-colors ${
+                        className={`group flex cursor-pointer items-center justify-between gap-1 rounded-xl px-2.5 py-2 text-[12.5px] transition-all ${
                           active
-                            ? 'bg-[var(--bg-hover)] font-medium text-[var(--ink-primary)]'
-                            : 'text-[var(--ink-primary)] opacity-85 hover:bg-[var(--bg-hover)] hover:opacity-100'
+                            ? 'ios-glass-active-row font-medium text-[var(--ink-primary)]'
+                            : 'border border-transparent text-[var(--ink-primary)] opacity-85 hover:bg-[var(--bg-hover)]/75 hover:opacity-100'
                         }`}
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
@@ -1337,10 +1337,10 @@ export default function App() {
             )}
           </div>
 
-          {/* Sidebar footer: balance + tactile ops dock */}
+          {/* Sidebar footer: balance + iOS Liquid Glass dock */}
           <div className="space-y-1.5 border-t border-[var(--border-hairline)] p-2.5 text-[12px]">
             {keyStatus.configured ? (
-              <div className="flex items-center justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5 shadow-2xs">
+              <div className="ios-glass-dock flex items-center justify-between rounded-2xl px-2.5 py-1.5">
                 <span className="flex items-center gap-1.5 text-[var(--ink-secondary)]">
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
@@ -1372,22 +1372,22 @@ export default function App() {
             ) : (
               <motion.button
                 type="button"
-                whileTap={{ scale: 0.98 }}
+                whileTap={{ scale: 0.97 }}
                 onClick={() => setSettingsOpen(true)}
-                className="flex w-full items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2.5 py-1.5 font-medium text-[var(--ink-primary)] shadow-2xs transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+                className="ios-glass-btn flex w-full items-center gap-2 rounded-full px-3 py-1.5 font-medium text-[var(--ink-primary)]"
               >
                 <KeyRound className="h-3.5 w-3.5" />
                 填入 DeepSeek API Key
               </motion.button>
             )}
 
-            <div className="grid grid-cols-4 gap-0.5 rounded-xl border border-[var(--border-hairline)]/80 bg-[var(--bg-main)]/75 p-0.5 text-[11.5px]">
+            <div className="ios-glass-dock grid grid-cols-4 gap-0.5 rounded-2xl p-1 text-[11.5px]">
               <AppTooltip content="内置 44 类电路元件与符号库" side="top">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.94 }}
+                  whileTap={{ scale: 0.93 }}
                   onClick={() => setSymbolLibOpen(true)}
-                  className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  className="flex items-center justify-center gap-1 rounded-xl px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--glass-track-bg)] hover:text-[var(--ink-primary)]"
                 >
                   <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
                   图元
@@ -1396,9 +1396,9 @@ export default function App() {
               <AppTooltip content="设置、主题与页面缩放" side="top">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.94 }}
+                  whileTap={{ scale: 0.93 }}
                   onClick={() => setSettingsOpen(true)}
-                  className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  className="flex items-center justify-center gap-1 rounded-xl px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--glass-track-bg)] hover:text-[var(--ink-primary)]"
                 >
                   <Settings className="h-3.5 w-3.5 shrink-0" />
                   设置
@@ -1407,9 +1407,9 @@ export default function App() {
               <AppTooltip content="反馈问题或导出反馈包" side="top">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.94 }}
+                  whileTap={{ scale: 0.93 }}
                   onClick={() => setFeedbackOpen(true)}
-                  className="flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  className="flex items-center justify-center gap-1 rounded-xl px-1.5 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--glass-track-bg)] hover:text-[var(--ink-primary)]"
                 >
                   <Bell className="h-3.5 w-3.5 shrink-0" />
                   反馈
@@ -1418,9 +1418,9 @@ export default function App() {
               <AppTooltip content="检查软件更新" side="top">
                 <motion.button
                   type="button"
-                  whileTap={{ scale: 0.94 }}
+                  whileTap={{ scale: 0.93 }}
                   onClick={() => void handleCheckUpdates()}
-                  className="relative flex items-center justify-center rounded-lg px-1 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                  className="relative flex items-center justify-center rounded-xl px-1 py-1.5 text-[var(--ink-secondary)] transition-colors hover:bg-[var(--glass-track-bg)] hover:text-[var(--ink-primary)]"
                   title="检查更新"
                 >
                   <span className="tabular-nums">v{runtimeInfo?.appVersion || APP_CONFIG.version}</span>
@@ -1456,7 +1456,7 @@ export default function App() {
         )}
 
         {/* Top Bar: model + command palette + reasoning effort switchers */}
-        <header className="flex h-[54px] shrink-0 items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4">
+        <header className="ios-glass-header sticky top-0 z-20 flex h-[56px] shrink-0 items-center justify-between gap-2 px-4">
           <div className="flex min-w-0 items-center gap-2">
             {!sidebarOpen && (
               <ChromeIconButton
@@ -1523,7 +1523,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleOpenDemoScenario('demo-rc-lowpass')}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+                        className="ios-glass-btn inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-medium"
                       >
                         <Play className="h-3.5 w-3.5" />
                         无 Key 离线试玩
@@ -1531,7 +1531,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => setSettingsOpen(true)}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-bg)] px-3.5 py-2 text-[12.5px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+                        className="ios-glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[12.5px] font-medium"
                       >
                         <KeyRound className="h-3.5 w-3.5" />
                         填写 API Key
@@ -1699,8 +1699,8 @@ export default function App() {
                   <DropdownMenu.Trigger asChild>
                     <motion.button
                       type="button"
-                      whileTap={{ scale: 0.94 }}
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-main)] text-[var(--ink-primary)] transition-colors outline-none hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
+                      whileTap={{ scale: 0.92 }}
+                      className="ios-glass-icon-btn flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-primary)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-strong)]"
                       title="上传图片或文档（也支持粘贴图片与拖拽）"
                       aria-label="上传附件"
                     >
@@ -1712,7 +1712,7 @@ export default function App() {
                       side="top"
                       align="start"
                       sideOffset={8}
-                      className="z-40 w-[268px] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-1.5 shadow-xl outline-none"
+                      className="ios-glass-surface z-40 w-[268px] overflow-hidden rounded-2xl p-1.5 outline-none"
                     >
                       <DropdownMenu.Item
                         onSelect={() => void handlePickAttachments('image')}
@@ -1777,7 +1777,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleStop}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[var(--accent-fg)] transition-opacity hover:opacity-85"
+                    className="ios-glass-btn-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
                     title="停止生成"
                   >
                     <Square className="h-3.5 w-3.5 fill-current" />
@@ -1787,7 +1787,7 @@ export default function App() {
                     type="button"
                     onClick={() => void handleSend()}
                     disabled={!input.trim() && pendingAttachments.length === 0}
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--accent-bg)] text-[var(--accent-fg)] transition-opacity hover:opacity-85 disabled:bg-[var(--border-hairline)] disabled:text-[var(--ink-secondary)]"
+                    className="ios-glass-btn-primary flex h-9 w-9 shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-35"
                     title="发送"
                   >
                     <ArrowUp className="h-4.5 w-4.5" />

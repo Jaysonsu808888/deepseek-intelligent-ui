@@ -56,7 +56,9 @@ const GREEK_MAP: Record<string, string> = {
 }
 
 function replaceGreekTokens(s: string): string {
-  return s.replace(/\\([A-Za-z]+)/g, (full, cmd: string) => GREEK_MAP[cmd] ?? full)
+  return s
+    .replace(/\\([A-Za-z]+)/g, (full, cmd: string) => GREEK_MAP[cmd] ?? full)
+    .replace(/\s*\|\|\s*/g, ' ∥ ')
 }
 
 /**
@@ -65,7 +67,8 @@ function replaceGreekTokens(s: string): string {
  */
 export function renderCircuitLabel(text: string): React.ReactNode {
   const normalized = replaceGreekTokens(text)
-  const tokenRe = /([A-Za-zα-ωΑ-Ω]+)(?:_\{([^}]+)\}|_([A-Za-z0-9']+))?(?:\^\{([^}]+)\}|\^([A-Za-z0-9+\-']+))?/g
+  const tokenRe =
+    /([α-ωΑ-Ω]+)?([A-Za-zα-ωΑ-Ω]+)(?:_\{([^}]+)\}|_([A-Za-z0-9]+))?(?:\^\{([^}]+)\}|\^([A-Za-z0-9+\-]+))?(['′]?)/g
   const hasScript = /[_^]/.test(normalized)
   if (!hasScript) return normalized
 
@@ -75,12 +78,19 @@ export function renderCircuitLabel(text: string): React.ReactNode {
   let k = 0
 
   while ((match = tokenRe.exec(normalized)) !== null) {
-    const [full, base, subBraced, subPlain, supBraced, supPlain] = match
+    const [full, greekPrefix, base, subBraced, subPlain, supBraced, supPlain, prime] = match
     const sub = subBraced ?? subPlain
     const sup = supBraced ?? supPlain
     if (!sub && !sup) continue
     if (match.index > last) {
       parts.push(<React.Fragment key={`t-${k++}`}>{normalized.slice(last, match.index)}</React.Fragment>)
+    }
+    if (greekPrefix) {
+      parts.push(
+        <tspan key={`gp-${k++}`} fontStyle="normal">
+          {greekPrefix}
+        </tspan>
+      )
     }
     parts.push(
       <tspan key={`b-${k++}`} fontStyle={base.length <= 2 ? 'italic' : 'normal'}>
@@ -108,6 +118,13 @@ export function renderCircuitLabel(text: string): React.ReactNode {
       parts.push(
         <tspan key={`srst-${k++}`} dy="4.4" fontSize="0.01em">
           {'\u200B'}
+        </tspan>
+      )
+    }
+    if (prime) {
+      parts.push(
+        <tspan key={`pr-${k++}`} fontStyle="normal">
+          {prime}
         </tspan>
       )
     }

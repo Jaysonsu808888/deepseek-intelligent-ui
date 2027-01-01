@@ -310,25 +310,25 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
         </div>
 
         {/* View switcher + reset + PNG export */}
-        <div className="flex items-center gap-1.5 opacity-90 transition-opacity group-hover:opacity-100">
+        <div className="flex items-center gap-1.5 opacity-95 transition-opacity group-hover:opacity-100">
           {hasInteractiveState && dirtyCount > 0 && (
             <button
               type="button"
               onClick={reset}
               title="重置滑杆到默认值"
-              className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="ios-glass-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium"
             >
               <RotateCcw className="h-3 w-3" />
               重置
             </button>
           )}
-          <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] p-0.5 text-[11px]">
+          <div className="ios-glass-track inline-flex items-center rounded-full p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => setViewMode('interactive')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium transition-all ${
                 viewMode === 'interactive'
-                  ? 'bg-[var(--bg-main)] font-medium text-[var(--ink-primary)] shadow-2xs'
+                  ? 'ios-glass-lens text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -338,9 +338,9 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('source')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium transition-all ${
                 viewMode === 'source'
-                  ? 'bg-[var(--bg-main)] font-medium text-[var(--ink-primary)] shadow-2xs'
+                  ? 'ios-glass-lens text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -350,9 +350,9 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('diagnostics')}
-              className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 transition-colors ${
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 font-medium transition-all ${
                 viewMode === 'diagnostics'
-                  ? 'bg-[var(--bg-main)] font-medium text-[var(--ink-primary)] shadow-2xs'
+                  ? 'ios-glass-lens text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
@@ -364,7 +364,7 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             type="button"
             onClick={handleExportPng}
             title="导出当前回答卡片 PNG 截图"
-            className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-main)] px-2 py-1 text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+            className="ios-glass-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium"
           >
             <Camera className="h-3 w-3" />
             导出
@@ -572,11 +572,11 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
             )}
           </span>
 
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => void handleCopyFull()}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+              className="ios-glass-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium"
               title="复制回答全文"
             >
               {copied ? <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" /> : <Copy className="h-3 w-3" />}
@@ -586,7 +586,7 @@ export const MessageTurn: React.FC<MessageTurnProps> = ({
               <button
                 type="button"
                 onClick={() => onRegenerate(message.id)}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--ink-primary)]"
+                className="ios-glass-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11.5px] font-medium"
                 title="重新生成本条回答"
               >
                 <RefreshCw className="h-3 w-3" />

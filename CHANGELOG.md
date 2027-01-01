@@ -4,6 +4,26 @@ All notable changes to **Deepseek Intelligent UI** will be documented in this fi
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2027-01-01 (V1.9)
+
+### Fixed
+- **SVG 沙箱与电路图角标正确渲染**：
+  - 在 `SandboxView.tsx` 新增并导出 `promoteSvgBareScripts(rawCode)`，将 DeepSeek 在 `<SvgView>` / `<HtmlView>` 内输出的裸工程下标、上标、LaTeX 希腊符号与并联符（如 `u_gs≈uᵢ`、`gₘu_gs`、`i_b`、`r_be`、`βi_b`、`u_o`、`R₁||R₂||R₃`、`R₆||R₇`、`R_L'`、`V_{CC}`、`10^-3`）自动升格为不带 `x` 偏移的 `<tspan dy>` 内联上下标与 `∥`，同时保留已有 `<tspan dy=...>` 并跳过 `view_state` / `a_id` / `x_pos` 等代码标识符。
+  - 沙箱内嵌脚本新增幂等 `upgradeSvgTextScripts(svg)`（在 `resolveSvgTextCollisions(svg)` 之前执行），动态脚本生成的 `<text>` 也能实时修复且不会触发 `MutationObserver` 循环。
+  - 精修 `circuitSymbols.tsx` 中的 `renderCircuitLabel()`：为 `βi_b` 这类希腊系数 + 拉丁变量保持 `β` 正体、`i` 斜体、`b` 下标，并将 `R_L'` 的撇号 `'` 留在基线下标之外；同步转换 `||` 为 `∥`。
+
+### Changed
+- **ChatGPT 风格中性 `<Callout>` 与更新公告栏**：
+  - 重构 `RichBlocks.tsx` 中的 `<Callout tone="info">`：移除刺眼的深海蓝底、蓝框与全蓝正文（`#1A2436` / `#1E3A8A` / `#93C5FD`），改用浅色 `#F7F8FA` / 深色 `#28292D` 中性卡片、`1px` 微边框、`24×24` 圆形图标胶囊与高对比主前景色正文，并同步柔和化 `warn` 与 `neutral` 样式。
+  - `UpdateModal.tsx` 顶部公告栏同步切换为相同中性卡片风格。
+- **苹果 iOS 26 液态玻璃（Liquid Glass）按键与界面体系**：
+  - 在 `main.css` 新增浅/深色 `--glass-*` 语义令牌与 `@layer components` 玻璃原语（`.ios-glass-surface`、`.ios-glass-header`、`.ios-glass-dock`、`.ios-glass-track`、`.ios-glass-lens`、`.ios-glass-lens-accent`、`.ios-glass-btn`、`.ios-glass-btn-primary`、`.ios-glass-icon-btn`、`.ios-glass-active-row`），采用 `backdrop-filter: blur(20px) saturate(185%)`、masked `::before` 顶部镜面高光边、多层内高光与环境投影、全圆角胶囊与统一弹簧参数 `{ stiffness: 460, damping: 32, mass: 0.85 }`。
+  - `ChromeControls.tsx` 新增 `LiquidGlassButton` 并升级 `AppTooltip`、`ChromeIconButton`、`ShimmerNewChatButton`、`SpringSegmentedControl` 与 `CommandTriggerButton`。
+  - 全面应用至 `App.tsx`（毛玻璃顶栏、液态玻璃侧栏底栏 Dock、当前会话玻璃高亮、圆形 `+` 与发送/停止按钮、毛玻璃下拉菜单）、`MessageTurn.tsx`（视图切换器、导出/重置/复制全文/重新生成）、`CommandPalette.tsx`、`SettingsModal.tsx`、`UpdateModal.tsx`、`CloseConfirmModal.tsx`、`FeedbackModal.tsx` 与 `SandboxView.tsx` 画布切换按钮，并同步更新 `DESIGN.md`。
+
+### Tested
+- 新增 `tests/v19Features.test.ts`（8 条用例，覆盖截图 1 全部角标与幂等性、代码变量零误伤、`upgradeSvgTextScripts` 与 `new Function()` 沙箱脚本校验、`renderCircuitLabel('βi_b')` / `"R_L'"`、中性 `<Callout>` / `UpdateModal` 公告栏以及 `LiquidGlassButton` / `ShimmerNewChatButton` / `SpringSegmentedControl`），双端 `typecheck` 0 报错，全量 **13 个测试套件、101 条用例** 全部通过。
+
 ## [1.8.0] - 2027-01-01 (V1.8)
 
 ### Added

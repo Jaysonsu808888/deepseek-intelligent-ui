@@ -46,14 +46,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       updateState.status === 'not-available')
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
-      <div className="flex max-h-[88vh] w-full max-w-[520px] flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-[3px]">
+      <div className="ios-glass-surface flex max-h-[88vh] w-full max-w-[520px] flex-col overflow-hidden rounded-3xl text-[var(--ink-primary)]">
         <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3.5">
           <h2 className="text-[15px] font-semibold">软件更新</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-[var(--ink-secondary)] hover:bg-[var(--bg-hover)]"
+            className="ios-glass-icon-btn rounded-full p-1.5"
             aria-label="关闭更新弹窗"
           >
             <X className="h-4 w-4" />
@@ -78,8 +78,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           </div>
 
           {updateState.announcement && (
-            <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3.5 py-2 text-[12px] text-[#1E3A8A] dark:border-[#1E3A8A] dark:bg-[#172554] dark:text-[#BFDBFE]">
-              {updateState.announcement}
+            <div className="flex items-start gap-2.5 rounded-2xl border border-black/[0.08] bg-[#F7F8FA] px-3.5 py-2.5 text-[12px] leading-relaxed text-[var(--ink-primary)]/90 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-white/[0.09] dark:bg-[#28292D] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]">
+              <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#2563EB] dark:bg-[#7DD3FC]" aria-hidden="true" />
+              <span className="min-w-0 flex-1">{updateState.announcement}</span>
             </div>
           )}
 
@@ -234,7 +235,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-3">
+        <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-5 py-3">
           <button
             type="button"
             onClick={() => void window.deepseekUI.openExternal(updateState.manualDownloadUrl)}
@@ -249,7 +250,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               <button
                 type="button"
                 onClick={onInstall}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+                className="ios-glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium"
               >
                 <Download className="h-3.5 w-3.5" />
                 立即重启并更新
@@ -261,7 +262,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               <button
                 type="button"
                 onClick={onDownload}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-bg)] px-4 py-1.5 text-[13px] font-medium text-[var(--accent-fg)] hover:opacity-90"
+                className="ios-glass-btn-primary inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-medium"
               >
                 <Download className="h-3.5 w-3.5" />
                 立即下载更新
@@ -271,7 +272,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 type="button"
                 onClick={onCheckAgain}
                 disabled={updateState.status === 'checking' || updateState.status === 'downloading'}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                className="ios-glass-btn rounded-full px-3.5 py-1.5 text-[12.5px] font-medium disabled:opacity-50"
               >
                 重新检查
               </button>
@@ -279,7 +280,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-main)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-hover)]"
+              className="ios-glass-btn rounded-full px-3.5 py-1.5 text-[12.5px] font-medium"
             >
               关闭
             </button>

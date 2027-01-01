@@ -1,4 +1,4 @@
-# Deepseek Intelligent UI (V1.8)
+# Deepseek Intelligent UI (V1.9)
 
 > 一款对标 ChatGPT Intelligent UI 的 **Windows 原生桌面软件**：填入 DeepSeek API Key 即可开箱使用。回答不再是大段纯文字，而是根据问题现场生成的**自适应浅色 / 深色极简交互界面**（流程图、声明式电路图、**真实参考自动配图**、双电路对比、参数滑杆、实时波形、对比表、独立公式与随堂自测）。
 
@@ -14,6 +14,10 @@
   - **双拓扑 / 方案对比** → 并排电路图（SVG/HTML 沙箱）+ 滑杆 + 实时读数 + 对比表
   - **纯概念 / 公式推导** → 精简 Markdown + 居中卡片化 KaTeX 公式，不硬凑滑杆
 - **四层双轨架构**：MDX-DIL v1 声明式输出 → 流式增量编译器（自动闭合、Zod Schema 校验、禁传像素坐标、1 轮自动修复、降级兜底）→ 白底黑字原生组件目录 + 沙箱 `HtmlView`/`SvgView` 逃生舱 → QuickJS WASM 离线沙箱与 `view_state` 追问回环。
+- **V1.9（v1.9.0）SVG 角标修复、ChatGPT 中性提示卡与 iOS 26 液态玻璃按键体系**
+  - **SVG 与电路图角标全量修复**：`SandboxView` 新增 `promoteSvgBareScripts()` 与运行时幂等 `upgradeSvgTextScripts(svg)`，自动升格 `<SvgView>` / `<HtmlView>` 中的 `u_gs`、`gₘu_gs`、`i_b`、`r_be`、`βi_b`、`u_o`、`R₁||R₂||R₃`、`R_L'`、`10^-3` 等裸写法为内联 `<tspan dy>` 与 `∥`；`renderCircuitLabel()` 保持 `βi_b` 系数正体、撇号 `'` 留在基线下标之外。
+  - **ChatGPT 风格中性 `<Callout>` 与公告栏**：重构 `info` 提示卡与更新公告为浅色 `#F7F8FA` / 深色 `#28292D` 中性卡片 + `24×24` 圆形图标胶囊 + 高对比主前景色正文，彻底告别刺眼深蓝底块。
+  - **苹果 iOS 26 液态玻璃（Liquid Glass）UI**：参考 GitHub 开源液态玻璃设计与 iOS 26 HIG，引入 `backdrop-filter` 磨砂折射、masked 镜面高光边、`rounded-full` 同心胶囊与统一弹性弹簧，升级顶栏、侧栏 Dock、下拉菜单、命令面板、弹窗按钮与消息操作栏；完整规范见 [DESIGN.md](./DESIGN.md)。
 - **V1.8（v1.8.0）中国大陆可用更新、反馈闭环与开发者管理台对接**
   - **多节点自动更新 + SHA-512 防篡改**：绑定 `Jaysonsu808888/deepseek-intelligent-ui`，默认走 `fastly/cdn/gcore.jsdelivr.net` 拉取 `updates` 分支清单，多国内代理镜像测速优选与失败自动切换，内置严格 SHA-512 校验；智能识别 Portable 便携版并提供「国内加速手动下载通道」。
   - **反馈双轨闭环**：截图自动压缩 JPEG、可选脱敏运行日志、新增「我的记录」追踪工单状态与开发者回复；支持多中转网关与 `updates/config.json` 热更新，无网关时一键导出 `.json` 反馈包（直连 `Deepseek UI Admin` 管理台）、复制脱敏内容或打开国内镜像 Issue。
@@ -80,6 +84,11 @@
 | ![自动配图与来源署名](./docs/assets/07-auto-image-dark.png) | ![第 13 题三张公式卡修复效果](./docs/assets/08-problem13-formula-fix.png) |
 | **DeepSeek Search API 直出**：本地 `app-cache://` 缓存 + 灯箱预览 | **零反斜杠吞没**：`\dot A_u` / `\frac` / `\parallel` 完整还原 |
 
+| 9. V1.9.0 iOS 26 液态玻璃 + 中性提示卡 | 10. V1.9.0 SVG 沙箱电路符号角标修复 |
+| --- | --- |
+| ![iOS 26 液态玻璃按键与 ChatGPT 风格提示卡](./docs/assets/19-v19-liquid-glass-ui.png) | ![SVG 沙箱交流小信号等效电路角标修复](./docs/assets/20-v19-svg-subscripts-callout.png) |
+| **全圆角磨砂折射玻璃胶囊** + 中性 `#28292D` `关键点` 卡片 | **`u_gs` / `gₘu_gs` / `i_b` / `r_be` / `βi_b` / `u_o` 与 `∥` 清晰无重叠** |
+
 ---
 
 ## 三、下载与安装（Windows x64）
@@ -88,12 +97,12 @@
 
 | 版本 | 安装包文件名 | 说明 |
 | --- | --- | --- |
-| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.8.0.exe` | 支持桌面/开始菜单快捷方式，**支持国内自动优选检查与更新** |
-| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.8.0.exe` | 免安装双击即用（提供国内加速手动下载入口） |
+| **NSIS 安装版（推荐）** | `Deepseek-Intelligent-UI-Setup-1.9.0.exe` | 支持桌面/开始菜单快捷方式，**支持国内自动优选检查与更新** |
+| **Portable 便携版** | `Deepseek-Intelligent-UI-Portable-1.9.0.exe` | 免安装双击即用（提供国内加速手动下载入口） |
 
 ### 首次运行遇到 Windows SmartScreen 提示怎么办？
 
-V1.8 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
+V1.9 为个人开源构建，暂未购买 OV/EV 代码签名证书，首次双击可能会弹出「Windows 已保护你的电脑」：
 1. 点击弹窗中的 **「更多信息」**；
 2. 点击右下角 **「仍要运行」** 即可正常安装或启动。
 
